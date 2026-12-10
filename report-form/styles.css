@@ -1,0 +1,102 @@
+/* Kweli Afya report form. Willow Health Media brand:
+   dark blue #144373, light blue #06add0, green #70c599, yellow #fbe056.
+   Headings use Century Gothic where installed, otherwise Lato.
+   The page background is transparent so the form sits on the host page. */
+:root {
+  --blue: #144373;
+  --sky: #06add0;
+  --leaf: #70c599;
+  --sun: #fbe056;
+  --ink: #102742;
+  --muted: #536579;
+  --line: #d2dde8;
+  --field: #f6f9fc;
+  --card: #ffffff;
+  --bad: #b42318;
+  --font-head: "Century Gothic", "CenturyGothic", "AppleGothic", "Lato", system-ui, sans-serif;
+  --font-body: "Lato", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body { color: var(--ink); font: 16px/1.5 var(--font-body); -webkit-text-size-adjust: 100%; }
+[hidden] { display: none !important; }
+
+.kw {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 16px 28px;
+  background: var(--card);
+  border-top: 4px solid var(--sky);
+  border-image: linear-gradient(90deg, var(--sky) 0 34%, var(--leaf) 34% 67%, var(--sun) 67%) 1;
+}
+.kw-embed .kw { border-radius: 0; }
+
+.kw-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.kw-brand { display: flex; align-items: center; gap: 8px; }
+.kw-brand b { display: block; font: 700 1.1rem/1.1 var(--font-head); color: var(--blue); }
+.kw-brand small { display: block; font-size: .76rem; color: var(--muted); }
+.kw-lang { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.kw-lang button { border: 0; background: transparent; color: var(--muted); font: 700 .84rem var(--font-body); padding: 7px 12px; cursor: pointer; min-height: 36px; }
+.kw-lang button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+
+h1 { font: 700 clamp(1.45rem, 4vw, 1.9rem)/1.2 var(--font-head); color: var(--blue); margin: 0 0 8px; text-wrap: balance; }
+.kw-lead { color: var(--muted); margin: 0 0 14px; max-width: 62ch; }
+.kw-note { border-left: 4px solid var(--sun); background: #fefae0; padding: 10px 14px; border-radius: 0 8px 8px 0; font-size: .93rem; margin: 0 0 20px; }
+
+.kw-form { display: grid; gap: 16px; }
+.kw-field { display: grid; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.kw-label { font-weight: 700; font-size: .95rem; padding: 0; }
+.kw-hint { color: var(--muted); font-size: .86rem; margin: 0; }
+.kw-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 560px) { .kw-row { grid-template-columns: 1fr; } }
+
+input[type="text"], input[type="number"], select, textarea {
+  width: 100%; font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-height: 44px;
+}
+textarea { resize: vertical; min-height: 110px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, .kw-type input:focus-visible + span, .kw-btn input:focus-visible + span {
+  outline: 2px solid var(--blue); outline-offset: 2px;
+}
+
+.kw-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 560px) { .kw-types { grid-template-columns: 1fr; } }
+.kw-type { position: relative; cursor: pointer; }
+.kw-type input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.kw-type span { display: grid; gap: 2px; height: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+.kw-type b { font: 700 1rem var(--font-head); color: var(--blue); }
+.kw-type small { color: var(--muted); font-size: .86rem; }
+.kw-type input:checked + span { border-color: var(--blue); background: #e7f0f9; box-shadow: inset 0 0 0 1px var(--blue); }
+
+.kw-capture { display: flex; gap: 8px; flex-wrap: wrap; }
+.kw-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.kw-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.kw-btn span, .kw-btn-solid { display: inline-flex; align-items: center; min-height: 44px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--blue); color: var(--blue); background: #fff; font-weight: 700; }
+.kw-btn-solid { background: var(--blue); color: #fff; }
+.kw-btn:hover span { background: #e7f0f9; }
+
+.kw-thumbs { list-style: none; margin: 0; padding: 0; display: flex; gap: 10px; flex-wrap: wrap; }
+.kw-thumbs li { position: relative; width: 96px; }
+.kw-thumbs img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.kw-thumbs button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(16,39,66,.85); color: #fff; font: 700 1rem/1 var(--font-body); cursor: pointer; }
+
+.kw-check { display: flex; gap: 10px; align-items: flex-start; font-size: .93rem; }
+.kw-check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--blue); flex: none; }
+
+.kw-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+.kw-error { color: var(--bad); font-weight: 700; margin: 0; }
+.kw-submit { justify-self: start; min-height: 48px; padding: 10px 26px; border: 0; border-radius: 8px; background: var(--blue); color: #fff; font: 700 1rem var(--font-body); cursor: pointer; }
+.kw-submit:hover { background: #0f365d; }
+.kw-submit:disabled { opacity: .6; cursor: progress; }
+
+.kw-done { display: grid; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: 10px; margin: 8px 0 18px; }
+.kw-ref { font: 700 1.7rem/1.2 ui-monospace, Consolas, monospace; color: var(--blue); letter-spacing: .03em; margin: 0; }
+.kw-done p { margin: 0; }
+.kw-done .kw-btn-solid { justify-self: start; margin-top: 8px; cursor: pointer; }
+.kw-demo { background: #fff4e5; border-radius: 6px; padding: 8px 10px; font-size: .86rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .kw-type span, .kw-btn span { transition: background-color .15s, border-color .15s; }
+}

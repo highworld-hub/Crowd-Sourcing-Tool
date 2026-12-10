@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Kweli Afya report form</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="kw" id="kw">
+    <header class="kw-head">
+      <div class="kw-brand">
+        <svg width="30" height="30" viewBox="0 0 34 34" aria-hidden="true"><ellipse cx="10.5" cy="17" rx="4" ry="10" transform="rotate(-22 10.5 17)" fill="#06add0"/><ellipse cx="17" cy="18.5" rx="4.2" ry="11.5" fill="#70c599"/><ellipse cx="23.5" cy="17" rx="4" ry="10" transform="rotate(22 23.5 17)" fill="#fbe056"/></svg>
+        <span><b>Kweli Afya</b><small data-i18n="brandBy"></small></span>
+      </div>
+      <div class="kw-lang" role="group" aria-label="Language / Lugha">
+        <button type="button" data-lang="en" aria-pressed="true">English</button>
+        <button type="button" data-lang="sw" aria-pressed="false">Kiswahili</button>
+      </div>
+    </header>
+
+    <section id="kw-form-view">
+      <h1 data-i18n="title"></h1>
+      <p class="kw-lead" data-i18n="lead"></p>
+      <p class="kw-note" data-i18n="emergency"></p>
+
+      <form id="kw-form" class="kw-form" novalidate>
+        <fieldset class="kw-field">
+          <legend class="kw-label" data-i18n="typeQ"></legend>
+          <div class="kw-types">
+            <label class="kw-type">
+              <input type="radio" name="type" value="incident" checked>
+              <span><b data-i18n="typeIncident"></b><small data-i18n="typeIncidentD"></small></span>
+            </label>
+            <label class="kw-type">
+              <input type="radio" name="type" value="claim">
+              <span><b data-i18n="typeClaim"></b><small data-i18n="typeClaimD"></small></span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="kw-field">
+          <label class="kw-label" for="kw-text" id="kw-text-label"></label>
+          <p class="kw-hint" id="kw-text-hint"></p>
+          <textarea id="kw-text" name="text" rows="4" maxlength="4000" aria-describedby="kw-text-hint" required></textarea>
+        </div>
+
+        <div class="kw-field" data-only="incident">
+          <label class="kw-label" for="kw-category" data-i18n="iCat"></label>
+          <select id="kw-category" name="category"></select>
+        </div>
+
+        <div class="kw-row">
+          <div class="kw-field">
+            <label class="kw-label" for="kw-county" data-i18n="county"></label>
+            <select id="kw-county" name="county" required></select>
+          </div>
+          <div class="kw-field" data-only="incident">
+            <label class="kw-label" for="kw-place" data-i18n="place"></label>
+            <input type="text" id="kw-place" name="place" maxlength="200" autocomplete="off" aria-describedby="kw-place-hint">
+          </div>
+          <div class="kw-field" data-only="claim">
+            <label class="kw-label" for="kw-channel" data-i18n="channel"></label>
+            <select id="kw-channel" name="channel"></select>
+          </div>
+        </div>
+        <p class="kw-hint" id="kw-place-hint" data-only="incident" data-i18n="placeHint"></p>
+
+        <div class="kw-row" data-only="incident">
+          <div class="kw-field">
+            <label class="kw-label" for="kw-started" data-i18n="when"></label>
+            <select id="kw-started" name="started"></select>
+          </div>
+          <div class="kw-field">
+            <label class="kw-label" for="kw-affected" data-i18n="count"></label>
+            <input type="number" id="kw-affected" name="affected" min="1" max="1000000" inputmode="numeric">
+          </div>
+        </div>
+
+        <div class="kw-field">
+          <span class="kw-label" id="kw-photos-label" data-i18n="photos"></span>
+          <div class="kw-capture" role="group" aria-labelledby="kw-photos-label">
+            <label class="kw-btn"><input type="file" id="kw-camera" accept="image/*" capture="environment"><span data-i18n="takePhoto"></span></label>
+            <label class="kw-btn"><input type="file" id="kw-files" accept="image/*" multiple><span data-i18n="choosePhotos"></span></label>
+          </div>
+          <ul class="kw-thumbs" id="kw-thumbs" aria-live="polite"></ul>
+          <p class="kw-hint" data-i18n="photosHint"></p>
+        </div>
+
+        <div class="kw-field">
+          <label class="kw-label" for="kw-contact" data-i18n="contact"></label>
+          <input type="text" id="kw-contact" name="contact" maxlength="120" autocomplete="off" aria-describedby="kw-contact-hint">
+          <p class="kw-hint" id="kw-contact-hint" data-i18n="contactHint"></p>
+        </div>
+
+        <div class="kw-hp" aria-hidden="true">
+          <label for="kw-website">Website</label>
+          <input type="text" id="kw-website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <label class="kw-check" for="kw-consent">
+          <input type="checkbox" id="kw-consent" name="consent">
+          <span data-i18n="consent"></span>
+        </label>
+
+        <p class="kw-error" id="kw-error" role="alert" hidden></p>
+        <button type="submit" class="kw-submit" id="kw-submit" data-i18n="submit"></button>
+        <p class="kw-hint" data-i18n="privacy"></p>
+      </form>
+    </section>
+
+    <section id="kw-done-view" hidden tabindex="-1">
+      <h1 data-i18n="thanks"></h1>
+      <div class="kw-done">
+        <p class="kw-hint" data-i18n="refLabel"></p>
+        <p class="kw-ref" id="kw-ref"></p>
+        <p id="kw-done-msg"></p>
+        <p class="kw-hint" data-i18n="keepRef"></p>
+        <p class="kw-demo" id="kw-demo" data-i18n="demo" hidden></p>
+        <button type="button" class="kw-btn kw-btn-solid" id="kw-again" data-i18n="another"></button>
+      </div>
+      <p class="kw-note" data-i18n="emergency"></p>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

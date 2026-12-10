@@ -1,0 +1,17 @@
+# Editors and OS
+.DS_Store
+Thumbs.db
+*.swp
+
+# Claude Code local files
+.claude/
+
+# Secrets: never commit these
+.env
+.env.*
+*.pem
+credentials*.json
+.clasprc.json
+
+# Packaged plugin builds
+*.zip

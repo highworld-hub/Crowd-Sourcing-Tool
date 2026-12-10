@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "ritwickdey.LiveServer",
+    "esbenp.prettier-vscode",
+    "github.vscode-github-actions",
+    "bmewburn.vscode-intelephense-client"
+  ]
+}
