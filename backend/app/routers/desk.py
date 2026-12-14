@@ -1,0 +1,216 @@
+"""Verification desk endpoints. Every call needs a desk token; reads of personal data are audited."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from .. import audit
+from ..db import get_db
+from ..images import hamming
+from ..models import Attachment, County, DeskNote, Report
+from ..reference import COUNTY_CODE_BY_NAME, KINDS, STATUSES
+from ..schemas import (
+    AttachmentOut,
+    CountySummary,
+    NoteOut,
+    ReportDetail,
+    ReportSummary,
+    ReportUpdate,
+)
+from ..security import ContactCipher, DeskUser, get_cipher, require_desk_user
+from ..storage import Storage, get_storage
+
+router = APIRouter(prefix="/v1/desk", tags=["desk"])
+
+SEEN_BEFORE_BITS = 8  # dHash distance treated as "the same picture"
+
+
+def _summary(r: Report) -> dict:
+    return {
+        "ref": r.ref,
+        "kind": r.kind,
+        "status": r.status,
+        "county": r.county.name,
+        "place": r.place,
+        "category": r.category,
+        "channel": r.channel,
+        "affected": r.affected,
+        "lang": r.lang,
+        "text_preview": r.text[:160],
+        "photos": len(r.attachments),
+        "has_contact": r.contact_encrypted is not None,
+        "created_at": r.created_at,
+    }
+
+
+def _get_report(db: Session, ref: str) -> Report:
+    r = db.scalar(
+        select(Report)
+        .where(Report.ref == ref)
+        .options(selectinload(Report.attachments), selectinload(Report.notes))
+    )
+    if r is None:
+        raise HTTPException(404, "Report not found")
+    return r
+
+
+@router.get("/reports", response_model=list[ReportSummary], summary="List reports, newest first")
+def list_reports(
+    kind: str | None = Query(None),
+    status: str | None = Query(None),
+    county: str | None = Query(None),
+    since: datetime | None = Query(None, description="Only reports received after this time"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+):
+    q = select(Report).options(selectinload(Report.attachments)).order_by(Report.created_at.desc())
+    if kind:
+        if kind not in KINDS:
+            raise HTTPException(422, "kind must be incident or claim")
+        q = q.where(Report.kind == kind)
+    if status:
+        if status not in STATUSES:
+            raise HTTPException(422, "unknown status")
+        q = q.where(Report.status == status)
+    if county:
+        if county not in COUNTY_CODE_BY_NAME:
+            raise HTTPException(422, "unknown county")
+        q = q.where(Report.county_code == COUNTY_CODE_BY_NAME[county])
+    if since:
+        q = q.where(Report.created_at > since)
+    rows = db.scalars(q.limit(limit).offset(offset)).unique().all()
+    return [_summary(r) for r in rows]
+
+
+@router.get("/reports/{ref}", response_model=ReportDetail, summary="One report with photos and notes")
+def get_report(
+    ref: str,
+    include_contact: bool = Query(False, description="Decrypt the reporter's contact details (logged)"),
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    cipher: ContactCipher = Depends(get_cipher),
+):
+    r = _get_report(db, ref)
+    contact = None
+    if include_contact and r.contact_encrypted is not None:
+        contact = cipher.decrypt(r.contact_encrypted)
+        audit.record(
+            db, actor=user.label, action="report.contact_viewed", entity_type="report", entity_id=r.ref
+        )
+    audit.record(db, actor=user.label, action="report.viewed", entity_type="report", entity_id=r.ref)
+    db.commit()
+
+    # Photos from other reports, to spot the same picture sent again (dHash within a few bits).
+    # Fine for the first tens of thousands of photos; move to a BK-tree or pgvector bit index after that.
+    candidates = (
+        db.execute(
+            select(Attachment.dhash, Report.ref)
+            .join(Report, Attachment.report_id == Report.id)
+            .where(Attachment.report_id != r.id)
+            .order_by(Attachment.created_at.desc())
+            .limit(20000)
+        ).all()
+        if r.attachments
+        else []
+    )
+    attachments = []
+    for a in r.attachments:
+        seen = sorted({other_ref for h, other_ref in candidates if hamming(h, a.dhash) <= SEEN_BEFORE_BITS})
+        attachments.append(
+            AttachmentOut(
+                id=str(a.id), position=a.position, mime=a.mime, size_bytes=a.size_bytes, width=a.width,
+                height=a.height, sha256=a.sha256, dhash=a.dhash, file_date=a.file_date,
+                url=f"/v1/desk/attachments/{a.id}", seen_before=seen[:20],
+            )
+        )
+    return ReportDetail(
+        **_summary(r),
+        text=r.text,
+        started=r.started,
+        source=r.source,
+        embedded_on=r.embedded_on,
+        contact=contact,
+        attachments=attachments,
+        notes=[NoteOut(author=n.author, body=n.body, created_at=n.created_at) for n in r.notes],
+        updated_at=r.updated_at,
+    )
+
+
+@router.patch("/reports/{ref}", response_model=ReportDetail, summary="Change status and/or add a desk note")
+def update_report(
+    ref: str,
+    change: ReportUpdate,
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    cipher: ContactCipher = Depends(get_cipher),
+):
+    r = _get_report(db, ref)
+    if change.status and change.status != r.status:
+        audit.record(
+            db, actor=user.label, action="report.status_changed", entity_type="report", entity_id=r.ref,
+            old=r.status, new=change.status,
+        )
+        r.status = change.status
+    if change.note:
+        db.add(DeskNote(report_id=r.id, author=user.label, body=change.note))
+        audit.record(db, actor=user.label, action="report.note_added", entity_type="report", entity_id=r.ref)
+    db.commit()
+    db.expire_all()
+    return get_report(ref, include_contact=False, db=db, user=user, cipher=cipher)
+
+
+@router.get("/attachments/{attachment_id}", summary="Download a photo (logged)")
+def get_attachment(
+    attachment_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    storage: Storage = Depends(get_storage),
+):
+    a = db.get(Attachment, attachment_id)
+    if a is None:
+        raise HTTPException(404, "Photo not found")
+    data = storage.get(a.storage_key)
+    audit.record(
+        db, actor=user.label, action="attachment.viewed", entity_type="attachment", entity_id=str(a.id),
+        report=a.report.ref,
+    )
+    db.commit()
+    return Response(
+        content=data,
+        media_type=a.mime,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/counties/summary", response_model=list[CountySummary], summary="Report counts per county")
+def county_summary(db: Session = Depends(get_db), user: DeskUser = Depends(require_desk_user)):
+    now = datetime.now(UTC)
+    incidents = dict(
+        db.execute(
+            select(Report.county_code, func.count())
+            .where(Report.kind == "incident", Report.created_at > now - timedelta(hours=72))
+            .group_by(Report.county_code)
+        ).all()
+    )
+    claims = dict(
+        db.execute(
+            select(Report.county_code, func.count())
+            .where(Report.kind == "claim", Report.created_at > now - timedelta(days=30))
+            .group_by(Report.county_code)
+        ).all()
+    )
+    counties = db.scalars(select(County).order_by(County.code)).all()
+    return [
+        CountySummary(
+            code=c.code,
+            county=c.name,
+            incidents_72h=incidents.get(c.code, 0),
+            claims_30d=claims.get(c.code, 0),
+        )
+        for c in counties
+    ]

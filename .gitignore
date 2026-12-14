@@ -9,7 +9,18 @@ Thumbs.db
 # Secrets: never commit these
 .env
 .env.*
+!.env.example
+!.env.prod.example
 *.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+backend/data/
 credentials*.json
 .clasprc.json
 

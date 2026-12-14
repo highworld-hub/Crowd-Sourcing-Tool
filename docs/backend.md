@@ -1,0 +1,81 @@
+# Kweli Afya API (backend)
+
+FastAPI, PostgreSQL with PostGIS, and Redis. It receives reports from the public form and serves them to the verification desk. Code is in [`backend/`](../backend/).
+
+## Run it on your computer
+
+You need **Docker Desktop**. On Windows it also needs WSL, and the installer sets that up.
+
+```bash
+cp .env.example .env
+# put a key in KWELI_CONTACT_KEY (the command is in the file)
+docker compose up
+```
+
+- API documentation: http://localhost:8000/docs
+- Health check: http://localhost:8000/health
+
+To try it with the form, set `endpoint: "http://localhost:8000/v1/reports"` in `report-form/config.js` and open the form with VS Code's Live Server.
+
+## Run the tests
+
+They run automatically on GitHub for every push that changes `backend/`: see the **Backend tests** workflow under the repository's **Actions** tab. To run them locally:
+
+```bash
+docker compose up -d db
+docker compose run --rm api sh -c "pip install -e '.[dev]' && ruff check . && pytest"
+```
+
+## The API
+
+### Public
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/v1/reports` | Receives a report from the form. It accepts JSON sent as `text/plain`, so browsers send it without an extra CORS check. It returns `{"ok": true, "ref": "IN-261214-7KQ4"}`. |
+| `GET` | `/health` | Returns `{"ok": true, "db": true}` when the API can reach the database |
+
+**Protections on `POST /v1/reports`:**
+- **Field checks:** the 47 counties, the known categories and channels, the consent box, and text length limits.
+- **Rate limits:** per sender and in total.
+- **Bot traps:** a hidden field and a minimum fill time. Bots get a normal-looking answer, but nothing is saved.
+- **Photos:** at most 3 and 4 MB each. Each is decoded, re-encoded as JPEG with all metadata removed, and fingerprinted (SHA-256 and a 64-bit dHash).
+- **Contact details** are encrypted before they're stored.
+- **Sender addresses** are stored only as salted hashes.
+
+### Desk (needs `Authorization: Bearer <token>`)
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/v1/desk/reports?kind=&status=&county=&since=&limit=&offset=` | List reports, newest first. Contact details are never included. |
+| `GET` | `/v1/desk/reports/{ref}` | One report with its photos and notes. Each photo lists other reports where the same picture was sent (`seen_before`). |
+| `GET` | `/v1/desk/reports/{ref}?include_contact=true` | Also decrypts the contact details. Logged. |
+| `PATCH` | `/v1/desk/reports/{ref}` | Change `status` and/or add a `note`, for example `{"status": "verifying", "note": "Called the county team"}` |
+| `GET` | `/v1/desk/attachments/{id}` | Download a photo. Logged. |
+| `GET` | `/v1/desk/counties/summary` | Incident reports (72 hours) and claim reports (30 days) per county, for the map |
+
+**Statuses:** `new`, `verifying`, `confirmed`, `not_confirmed`, `false_alarm`, `sent_to_review`, `rejected`.
+
+## Data
+
+| Table | Holds |
+|---|---|
+| `counties` | The 47 counties with their official codes. There's space for boundary shapes (PostGIS), which will be loaded later. |
+| `reports` | One row per report. `contact_encrypted` is unreadable without `KWELI_CONTACT_KEY`. |
+| `attachments` | Photo details and fingerprints. The files themselves are in private storage. |
+| `desk_notes` | Notes the desk adds to a report |
+| `audit_events` | Who did what and when. The database refuses changes and deletions. |
+
+Database changes go in `backend/alembic/versions/` as numbered migrations. They run automatically when the API starts.
+
+## Settings
+
+All settings are environment variables starting with `KWELI_`. See [`backend/app/config.py`](../backend/app/config.py) for the full list, and [`deploy/.env.prod.example`](../deploy/.env.prod.example) for production.
+
+## What comes next
+
+1. Desk web app (Next.js) with single sign-on and two-factor authentication. It replaces the desk tokens.
+2. Live updates to the desk (WebSockets) and alert grouping by county.
+3. Claims workflow, medical review and the fact-check library.
+4. Media and AI checks as background jobs (Celery): OCR, transcription, reverse image search, Claude analysis.
+5. Importing earlier reports from the Google Sheet.
