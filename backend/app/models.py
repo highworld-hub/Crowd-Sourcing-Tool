@@ -57,7 +57,9 @@ class Report(Base):
     embedded_on: Mapped[str | None] = mapped_column(String(120))
     # Salted hash of the sender's network address, for abuse checks. The address itself is never stored.
     sender_hash: Mapped[str | None] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

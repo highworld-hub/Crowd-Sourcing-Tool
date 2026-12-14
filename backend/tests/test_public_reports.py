@@ -68,7 +68,8 @@ def test_validation_errors(client):
 
 
 def test_bot_traps_answer_ok_but_save_nothing(client):
-    for body in (incident(meta={"hp": "spam.example", "elapsedMs": 40000}), incident(meta={"elapsedMs": 800})):
+    trapped = (incident(meta={"hp": "spam.example", "elapsedMs": 40000}), incident(meta={"elapsedMs": 800}))
+    for body in trapped:
         res = post(client, body)
         assert res.status_code == 201 and res.json()["ok"] is True
     with db() as s:
@@ -76,7 +77,8 @@ def test_bot_traps_answer_ok_but_save_nothing(client):
 
 
 def test_photo_is_saved_cleaned_and_fingerprinted(client):
-    res = post(client, incident(photos=[{"name": "IMG_1.jpg", "mime": "image/jpeg", "data": jpeg_b64(exif_model="TestCam 9")}]))
+    photo = {"name": "IMG_1.jpg", "mime": "image/jpeg", "data": jpeg_b64(exif_model="TestCam 9")}
+    res = post(client, incident(photos=[photo]))
     assert res.status_code == 201, res.text
     ref = res.json()["ref"]
     with db() as s:

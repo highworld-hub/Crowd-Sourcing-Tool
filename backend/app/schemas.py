@@ -128,7 +128,9 @@ class AttachmentOut(BaseModel):
     dhash: str
     file_date: datetime | None
     url: str
-    seen_before: list[str] = Field(default_factory=list, description="Other reports with a near-identical photo")
+    seen_before: list[str] = Field(
+        default_factory=list, description="Other reports with a near-identical photo"
+    )
 
 
 class NoteOut(BaseModel):
@@ -158,7 +160,9 @@ class ReportDetail(ReportSummary):
     started: str | None
     source: str
     embedded_on: str | None
-    contact: str | None = Field(default=None, description="Only included when requested; every view is logged")
+    contact: str | None = Field(
+        default=None, description="Only included when requested; every view is logged"
+    )
     attachments: list[AttachmentOut]
     notes: list[NoteOut]
     updated_at: datetime

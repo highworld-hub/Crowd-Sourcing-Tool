@@ -99,7 +99,9 @@ def get_report(
     contact = None
     if include_contact and r.contact_encrypted is not None:
         contact = cipher.decrypt(r.contact_encrypted)
-        audit.record(db, actor=user.label, action="report.contact_viewed", entity_type="report", entity_id=r.ref)
+        audit.record(
+            db, actor=user.label, action="report.contact_viewed", entity_type="report", entity_id=r.ref
+        )
     audit.record(db, actor=user.label, action="report.viewed", entity_type="report", entity_id=r.ref)
     db.commit()
 
@@ -204,6 +206,11 @@ def county_summary(db: Session = Depends(get_db), user: DeskUser = Depends(requi
     )
     counties = db.scalars(select(County).order_by(County.code)).all()
     return [
-        CountySummary(code=c.code, county=c.name, incidents_72h=incidents.get(c.code, 0), claims_30d=claims.get(c.code, 0))
+        CountySummary(
+            code=c.code,
+            county=c.name,
+            incidents_72h=incidents.get(c.code, 0),
+            claims_30d=claims.get(c.code, 0),
+        )
         for c in counties
     ]

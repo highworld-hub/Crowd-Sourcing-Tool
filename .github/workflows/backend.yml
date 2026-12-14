@@ -47,6 +47,8 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       - name: Lint
-        run: ruff check .
+        run: ruff check --output-format=github .
       - name: Test
+        # Run the tests even when the style check fails, so a style slip never hides test results.
+        if: success() || failure()
         run: pytest -v

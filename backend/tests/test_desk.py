@@ -16,7 +16,8 @@ def send(client, body) -> str:
 
 def actions(ref: str) -> list[str]:
     with get_sessionmaker()() as s:
-        return [e.action for e in s.scalars(select(AuditEvent).where(AuditEvent.entity_id == ref).order_by(AuditEvent.id))]
+        q = select(AuditEvent).where(AuditEvent.entity_id == ref).order_by(AuditEvent.id)
+        return [e.action for e in s.scalars(q)]
 
 
 def test_desk_requires_a_valid_token(client):
@@ -52,14 +53,17 @@ def test_contact_is_only_shown_on_request_and_logged(client, desk_headers):
 def test_status_change_and_note_are_audited(client, desk_headers):
     ref = send(client, incident())
     res = client.patch(
-        f"/v1/desk/reports/{ref}", headers=desk_headers, json={"status": "verifying", "note": "Called the reporter back."}
+        f"/v1/desk/reports/{ref}",
+        headers=desk_headers,
+        json={"status": "verifying", "note": "Called the reporter back."},
     )
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["status"] == "verifying"
     assert body["notes"][0]["author"] == "tester" and body["notes"][0]["body"] == "Called the reporter back."
     assert {"report.status_changed", "report.note_added"} <= set(actions(ref))
-    assert client.patch(f"/v1/desk/reports/{ref}", headers=desk_headers, json={"status": "done"}).status_code == 422
+    bad = client.patch(f"/v1/desk/reports/{ref}", headers=desk_headers, json={"status": "done"})
+    assert bad.status_code == 422
 
 
 def test_photo_download_and_seen_before(client, desk_headers):
