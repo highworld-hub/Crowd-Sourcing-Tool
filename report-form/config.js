@@ -14,7 +14,7 @@
  *               everywhere but is less strict.
  */
 window.KWELI_CONFIG = {
-  endpoint: "",
+  endpoint: "https://script.google.com/macros/s/AKfycbxC6m9nCa7noBf1q7H6FALYsph2czUhA9tMZNp_wiWnCkHWzoYcMV87jxGzBEbkxFnO/exec",
   parentOrigin: "*",
   maxPhotos: 3,
   maxPhotoEdge: 1600,
