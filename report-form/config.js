@@ -1,8 +1,11 @@
 /*
  * Kweli Afya report form: settings.
  *
- * endpoint      The Google Apps Script web app URL that saves reports
- *               (ends in /exec). See docs/setup-google-sheet.md.
+ * endpoint      Where reports are sent. Either:
+ *               - the Kweli Afya API, e.g. "https://api.kweliafya.org/v1/reports"
+ *                 (see docs/deploy-own-server.md), or
+ *               - the Google Apps Script web app URL (ends in /exec), the
+ *                 temporary option (see docs/setup-google-sheet.md).
  *               Leave it empty to run in demo mode: the form works and
  *               shows a reference number, but nothing is saved.
  * parentOrigin  The address of the website that embeds this form, for

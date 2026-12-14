@@ -1,0 +1,85 @@
+# Production on your own server. See docs/deploy-own-server.md.
+#   cd deploy && cp .env.prod.example .env && nano .env
+#   docker compose -f compose.prod.yaml up -d --build
+#
+# Only Caddy is reachable from the internet (ports 80 and 443). It gets and renews the HTTPS
+# certificate automatically. The database, Redis and the API are on a private network.
+name: kweli-afya
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      KWELI_API_DOMAIN: ${KWELI_API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge, internal]
+
+  api:
+    build: ../backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      KWELI_ENV: production
+      KWELI_DATABASE_URL: postgresql+psycopg://kweli:${POSTGRES_PASSWORD}@db:5432/kweli
+      KWELI_REDIS_URL: redis://redis:6379/0
+      KWELI_STORAGE_BACKEND: local
+      KWELI_STORAGE_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # "edge" gives the API outgoing internet access (for alert emails); it publishes no ports.
+    networks: [internal, edge]
+
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kweli
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: kweli
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kweli -d kweli"]
+      interval: 10s
+      retries: 20
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [internal]
+
+volumes:
+  caddy-data:
+  caddy-config:
+  db-data:
+  uploads:
+
+networks:
+  edge:
+  internal:
+    internal: true

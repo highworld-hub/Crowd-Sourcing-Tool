@@ -1,0 +1,21 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+COPY pyproject.toml ./
+COPY app ./app
+RUN pip install .
+
+COPY alembic.ini ./
+COPY alembic ./alembic
+
+RUN useradd --system --uid 10001 kweli && mkdir -p /data/uploads && chown kweli /data/uploads
+USER kweli
+
+EXPOSE 8000
+# Only the reverse proxy reaches this container, so forwarded client addresses are trusted.
+ENV FORWARDED_ALLOW_IPS="*"
+CMD ["sh", "-c", "alembic upgrade head && exec gunicorn app.main:app -k uvicorn.workers.UvicornWorker -b 0.0.0.0:8000 -w ${WEB_CONCURRENCY:-2} --forwarded-allow-ips='*' --access-logfile -"]

@@ -1,0 +1,52 @@
+# Local development: database, Redis and the API with live reload.
+#   copy .env.example .env      (then fill in KWELI_CONTACT_KEY)
+#   docker compose up
+# API docs: http://localhost:8000/docs
+# Tests:    docker compose run --rm api sh -c "pip install -e '.[dev]' && pytest"
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: kweli
+      POSTGRES_PASSWORD: kweli
+      POSTGRES_DB: kweli
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/initdb/01-test-database.sql:/docker-entrypoint-initdb.d/zz-kweli-test-database.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kweli -d kweli"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      KWELI_DATABASE_URL: postgresql+psycopg://kweli:kweli@db:5432/kweli
+      TEST_DATABASE_URL: postgresql+psycopg://kweli:kweli@db:5432/kweli_test
+      KWELI_REDIS_URL: redis://redis:6379/0
+      KWELI_STORAGE_BACKEND: local
+      KWELI_STORAGE_DIR: /data/uploads
+    user: root
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    volumes:
+      - ./backend:/app
+      - uploads:/data/uploads
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+volumes:
+  db-data:
+  uploads:
