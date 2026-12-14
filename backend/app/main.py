@@ -25,6 +25,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.allowed_origins,
         allow_methods=["GET", "POST", "PATCH"],
         allow_headers=["Content-Type", "Authorization"],
+        expose_headers=["X-Total-Count"],
         max_age=600,
     )
 

@@ -4,10 +4,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import audit
+from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import hamming
 from ..models import Attachment, County, DeskNote, Report
@@ -15,6 +16,7 @@ from ..reference import COUNTY_CODE_BY_NAME, KINDS, STATUSES
 from ..schemas import (
     AttachmentOut,
     CountySummary,
+    DeskMe,
     NoteOut,
     ReportDetail,
     ReportSummary,
@@ -28,11 +30,17 @@ router = APIRouter(prefix="/v1/desk", tags=["desk"])
 SEEN_BEFORE_BITS = 8  # dHash distance treated as "the same picture"
 
 
+def _team(settings: Settings) -> list[str]:
+    """Desk user labels, from KWELI_DESK_TOKENS (label:hash)."""
+    return sorted({entry.partition(":")[0] for entry in settings.desk_tokens if ":" in entry})
+
+
 def _summary(r: Report) -> dict:
     return {
         "ref": r.ref,
         "kind": r.kind,
         "status": r.status,
+        "assigned_to": r.assigned_to,
         "county": r.county.name,
         "place": r.place,
         "category": r.category,
@@ -57,33 +65,58 @@ def _get_report(db: Session, ref: str) -> Report:
     return r
 
 
+@router.get("/me", response_model=DeskMe, summary="Who is signed in, and the desk team")
+def me(user: DeskUser = Depends(require_desk_user), settings: Settings = Depends(get_settings)):
+    return DeskMe(label=user.label, team=_team(settings))
+
+
 @router.get("/reports", response_model=list[ReportSummary], summary="List reports, newest first")
 def list_reports(
+    response: Response,
     kind: str | None = Query(None),
     status: str | None = Query(None),
     county: str | None = Query(None),
+    assigned: str | None = Query(None, description='A desk user label, or "none" for unassigned'),
+    q: str | None = Query(None, max_length=100, description="Search reference, place and report text"),
     since: datetime | None = Query(None, description="Only reports received after this time"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user: DeskUser = Depends(require_desk_user),
 ):
-    q = select(Report).options(selectinload(Report.attachments)).order_by(Report.created_at.desc())
+    query = select(Report)
     if kind:
         if kind not in KINDS:
             raise HTTPException(422, "kind must be incident or claim")
-        q = q.where(Report.kind == kind)
+        query = query.where(Report.kind == kind)
     if status:
         if status not in STATUSES:
             raise HTTPException(422, "unknown status")
-        q = q.where(Report.status == status)
+        query = query.where(Report.status == status)
     if county:
         if county not in COUNTY_CODE_BY_NAME:
             raise HTTPException(422, "unknown county")
-        q = q.where(Report.county_code == COUNTY_CODE_BY_NAME[county])
+        query = query.where(Report.county_code == COUNTY_CODE_BY_NAME[county])
+    if assigned:
+        query = query.where(
+            Report.assigned_to.is_(None) if assigned == "none" else Report.assigned_to == assigned
+        )
+    if q and q.strip():
+        like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        query = query.where(
+            or_(Report.ref.ilike(like), Report.place.ilike(like), Report.text.ilike(like))
+        )
     if since:
-        q = q.where(Report.created_at > since)
-    rows = db.scalars(q.limit(limit).offset(offset)).unique().all()
+        query = query.where(Report.created_at > since)
+
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    response.headers["X-Total-Count"] = str(total)
+    rows = db.scalars(
+        query.options(selectinload(Report.attachments))
+        .order_by(Report.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).unique().all()
     return [_summary(r) for r in rows]
 
 
@@ -148,8 +181,19 @@ def update_report(
     db: Session = Depends(get_db),
     user: DeskUser = Depends(require_desk_user),
     cipher: ContactCipher = Depends(get_cipher),
+    settings: Settings = Depends(get_settings),
 ):
     r = _get_report(db, ref)
+    if change.assigned_to is not None:
+        new_assignee = change.assigned_to.strip() or None
+        if new_assignee is not None and new_assignee not in _team(settings):
+            raise HTTPException(422, "assigned_to must be a desk user")
+        if new_assignee != r.assigned_to:
+            audit.record(
+                db, actor=user.label, action="report.assigned", entity_type="report", entity_id=r.ref,
+                old=r.assigned_to, new=new_assignee,
+            )
+            r.assigned_to = new_assignee
     if change.status and change.status != r.status:
         audit.record(
             db, actor=user.label, action="report.status_changed", entity_type="report", entity_id=r.ref,

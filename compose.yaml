@@ -2,6 +2,7 @@
 #   copy .env.example .env      (then fill in KWELI_CONTACT_KEY)
 #   docker compose up
 # API docs: http://localhost:8000/docs
+# Desk app: http://localhost:8080  (sign in with a code from: docker compose exec api python -m app.tokens new yourname)
 # Tests:    docker compose run --rm api sh -c "pip install -e '.[dev]' && pytest"
 services:
   db:
@@ -46,6 +47,15 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+
+  # The desk app: plain files, served as they are. Edit desk-app/ and reload the page.
+  desk:
+    image: caddy:2-alpine
+    command: caddy file-server --root /srv --listen :8080
+    volumes:
+      - ./desk-app:/srv:ro
+    ports:
+      - "127.0.0.1:8080:8080"
 
 volumes:
   db-data:

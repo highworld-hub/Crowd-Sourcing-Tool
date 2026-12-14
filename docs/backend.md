@@ -47,10 +47,11 @@ docker compose run --rm api sh -c "pip install -e '.[dev]' && ruff check . && py
 
 | Method | Path | What it does |
 |---|---|---|
-| `GET` | `/v1/desk/reports?kind=&status=&county=&since=&limit=&offset=` | List reports, newest first. Contact details are never included. |
+| `GET` | `/v1/desk/me` | Who is signed in, and the list of desk users (for assigning reports) |
+| `GET` | `/v1/desk/reports?kind=&status=&county=&assigned=&q=&since=&limit=&offset=` | List reports, newest first. `assigned` is a desk user or `none`; `q` searches the reference, place and text. The `X-Total-Count` header gives the number of matches. Contact details are never included. |
 | `GET` | `/v1/desk/reports/{ref}` | One report with its photos and notes. Each photo lists other reports where the same picture was sent (`seen_before`). |
 | `GET` | `/v1/desk/reports/{ref}?include_contact=true` | Also decrypts the contact details. Logged. |
-| `PATCH` | `/v1/desk/reports/{ref}` | Change `status` and/or add a `note`, for example `{"status": "verifying", "note": "Called the county team"}` |
+| `PATCH` | `/v1/desk/reports/{ref}` | Change `status`, `assigned_to` (a desk user, or `""` to unassign) and/or add a `note`, for example `{"status": "verifying", "assigned_to": "amina", "note": "Called the county team"}`. Each change is logged. |
 | `GET` | `/v1/desk/attachments/{id}` | Download a photo. Logged. |
 | `GET` | `/v1/desk/counties/summary` | Incident reports (72 hours) and claim reports (30 days) per county, for the map |
 

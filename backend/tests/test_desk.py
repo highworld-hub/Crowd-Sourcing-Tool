@@ -97,3 +97,35 @@ def test_audit_log_cannot_be_changed(client):
         except Exception as exc:  # the database trigger refuses it
             assert "append-only" in str(exc)
             conn.rollback()
+
+
+def test_me_returns_label_and_team(client, desk_headers):
+    res = client.get("/v1/desk/me", headers=desk_headers)
+    assert res.status_code == 200
+    assert res.json() == {"label": "tester", "team": ["tester"]}
+    assert client.get("/v1/desk/me").status_code == 401
+
+
+def test_search_total_and_assignment_filters(client, desk_headers):
+    inc = send(client, incident(place="Kibera Olympic"))
+    cl = send(client, claim())
+    res = client.get("/v1/desk/reports?q=olympic", headers=desk_headers)
+    assert [r["ref"] for r in res.json()] == [inc]
+    assert res.headers["X-Total-Count"] == "1"
+    assert client.get("/v1/desk/reports?q=100%25", headers=desk_headers).json() == []
+
+    page = client.get("/v1/desk/reports?limit=1", headers=desk_headers)
+    assert len(page.json()) == 1 and page.headers["X-Total-Count"] == "2"
+
+    res = client.patch(f"/v1/desk/reports/{inc}", headers=desk_headers, json={"assigned_to": "tester"})
+    assert res.status_code == 200 and res.json()["assigned_to"] == "tester"
+    mine = client.get("/v1/desk/reports?assigned=tester", headers=desk_headers).json()
+    assert [r["ref"] for r in mine] == [inc]
+    unassigned = client.get("/v1/desk/reports?assigned=none", headers=desk_headers).json()
+    assert [r["ref"] for r in unassigned] == [cl]
+
+    bad = client.patch(f"/v1/desk/reports/{inc}", headers=desk_headers, json={"assigned_to": "stranger"})
+    assert bad.status_code == 422
+    res = client.patch(f"/v1/desk/reports/{inc}", headers=desk_headers, json={"assigned_to": ""})
+    assert res.json()["assigned_to"] is None
+    assert actions(inc).count("report.assigned") == 2

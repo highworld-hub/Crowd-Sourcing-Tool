@@ -143,6 +143,7 @@ class ReportSummary(BaseModel):
     ref: str
     kind: str
     status: str
+    assigned_to: str | None = None
     county: str
     place: str | None
     category: str | None
@@ -172,6 +173,8 @@ class ReportUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str | None = None
     note: str | None = Field(default=None, max_length=4000)
+    # A desk user's label to assign, or "" to unassign. Leave it out to keep the current assignment.
+    assigned_to: str | None = Field(default=None, max_length=80)
 
     @field_validator("status")
     @classmethod
@@ -191,3 +194,8 @@ class CountySummary(BaseModel):
     county: str
     incidents_72h: int
     claims_30d: int
+
+
+class DeskMe(BaseModel):
+    label: str
+    team: list[str] = Field(description="Every desk user, for assignment")
