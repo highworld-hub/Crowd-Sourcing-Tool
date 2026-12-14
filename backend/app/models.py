@@ -54,6 +54,8 @@ class Report(Base):
     # Contact details are encrypted with KWELI_CONTACT_KEY and only decrypted for desk users.
     contact_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     status: Mapped[str] = mapped_column(String(20), default="new", index=True)
+    # Desk user (token label) handling this report, if any.
+    assigned_to: Mapped[str | None] = mapped_column(String(80), index=True)
     embedded_on: Mapped[str | None] = mapped_column(String(120))
     # Salted hash of the sender's network address, for abuse checks. The address itself is never stored.
     sender_hash: Mapped[str | None] = mapped_column(String(64))
