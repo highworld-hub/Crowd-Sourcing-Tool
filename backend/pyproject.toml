@@ -44,3 +44,8 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+# The alembic/ folder holds our migrations; "alembic" in imports is the library, not our code.
+known-third-party = ["alembic"]
+known-first-party = ["app"]
