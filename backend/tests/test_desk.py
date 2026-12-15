@@ -102,7 +102,12 @@ def test_audit_log_cannot_be_changed(client):
 def test_me_returns_label_and_team(client, desk_headers):
     res = client.get("/v1/desk/me", headers=desk_headers)
     assert res.status_code == 200
-    assert res.json() == {"label": "tester", "team": ["tester"]}
+    assert res.json() == {
+        "label": "tester",
+        "team": ["ed_a", "ed_b", "tester"],
+        "is_editor": False,
+        "editors": ["ed_a", "ed_b"],
+    }
     assert client.get("/v1/desk/me").status_code == 401
 
 

@@ -21,3 +21,18 @@ LANGS = ("en", "sw")
 
 # Desk workflow states for a report.
 STATUSES = ("new", "verifying", "confirmed", "not_confirmed", "false_alarm", "sent_to_review", "rejected")
+
+# Fact-checks
+FACT_CHECK_STATUSES = ("draft", "in_review", "approved")
+VERDICTS = ("false", "misleading", "context", "true", "unproven")
+TOPICS = (
+    "vaccines", "malaria", "cholera", "mpox", "maternal", "chronic", "antibiotics", "outbreak", "zoonotic",
+    "other",
+)
+HARM_LEVELS = ("low", "medium", "high")
+# Starting harm level by topic; the desk can change it. Shows how urgently a claim needs a verdict.
+DEFAULT_HARM = {
+    "vaccines": "high", "outbreak": "high", "chronic": "high",
+    "antibiotics": "medium", "malaria": "medium", "cholera": "medium", "mpox": "medium", "maternal": "medium",
+    "zoonotic": "low", "other": "low",
+}

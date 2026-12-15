@@ -4,6 +4,7 @@ Locally:  docker compose up -d db   then   pytest
 On GitHub, the backend workflow starts one for you.
 """
 
+import json
 import os
 import tempfile
 
@@ -37,7 +38,12 @@ from app.config import get_settings  # noqa: E402
 from app.db import get_engine  # noqa: E402
 from app.security import hash_token  # noqa: E402
 
-os.environ["KWELI_DESK_TOKENS"] = f'["tester:{hash_token(DESK_TOKEN)}"]'
+EDITOR_TOKENS = {"ed_a": "test-editor-a", "ed_b": "test-editor-b"}
+os.environ["KWELI_DESK_TOKENS"] = json.dumps(
+    [f"tester:{hash_token(DESK_TOKEN)}"]
+    + [f"{label}:{hash_token(token)}" for label, token in EDITOR_TOKENS.items()]
+)
+os.environ["KWELI_DESK_EDITORS"] = json.dumps(list(EDITOR_TOKENS))
 get_settings.cache_clear()
 
 from app.main import create_app  # noqa: E402
@@ -58,7 +64,12 @@ def migrated_db():
 def clean_tables():
     yield
     with get_engine().begin() as conn:
-        conn.execute(text("TRUNCATE desk_notes, attachments, reports, audit_events RESTART IDENTITY CASCADE"))
+        conn.execute(
+            text(
+                "TRUNCATE fact_check_reports, fact_checks, desk_notes, attachments, reports, audit_events "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
 
 
 @pytest.fixture
@@ -70,3 +81,9 @@ def client():
 @pytest.fixture
 def desk_headers():
     return {"Authorization": f"Bearer {DESK_TOKEN}"}
+
+
+@pytest.fixture
+def editor_headers():
+    """Headers for the two editors, ed_a and ed_b."""
+    return {label: {"Authorization": f"Bearer {token}"} for label, token in EDITOR_TOKENS.items()}

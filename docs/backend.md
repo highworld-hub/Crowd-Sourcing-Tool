@@ -55,6 +55,23 @@ docker compose run --rm api sh -c "pip install -e '.[dev]' && ruff check . && py
 | `GET` | `/v1/desk/attachments/{id}` | Download a photo. Logged. |
 | `GET` | `/v1/desk/counties/summary` | Incident reports (72 hours) and claim reports (30 days) per county, for the map |
 
+### Fact-checks (needs `Authorization: Bearer <token>`)
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/v1/desk/factchecks?status=&topic=&verdict=&q=&limit=&offset=` | List fact-checks, most recently changed first. `X-Total-Count` gives the number of matches. |
+| `POST` | `/v1/desk/factchecks` | Start one: `{"claim": "...", "topic": "vaccines", "report_refs": ["KA-..."]}`. Harm defaults by topic. |
+| `GET` | `/v1/desk/factchecks/{ref}` | One fact-check with linked reports, approvals, corrections and history |
+| `PATCH` | `/v1/desk/factchecks/{ref}` | Edit claim, topic, harm, verdict, headlines, explanations, sources. Not allowed once approved. Allowed while waiting for approval. |
+| `POST` | `/v1/desk/factchecks/{ref}/links` | Link a report: `{"report_ref": "KA-..."}`. Moves a new report to *Sent to fact-check*. |
+| `DELETE` | `/v1/desk/factchecks/{ref}/links/{report_ref}` | Unlink a report |
+| `POST` | `/v1/desk/factchecks/{ref}/submit` | Send for editor approval (needs verdict, English headline, English explanation and a source) |
+| `POST` | `/v1/desk/factchecks/{ref}/approve` | Editors only, and not the person who started it. One approval locks it. |
+| `POST` | `/v1/desk/factchecks/{ref}/send-back` | Editors only: `{"note": "What needs to change"}` |
+| `POST` | `/v1/desk/factchecks/{ref}/corrections` | Editors only, approved fact-checks: `{"note": "...", "verdict": "context"}` |
+
+Editors are the desk users listed in `KWELI_DESK_EDITORS`. `PATCH` also takes optional `expert_name` and `expert_note` for a health expert the desk consulted.
+
 **Statuses:** `new`, `verifying`, `confirmed`, `not_confirmed`, `false_alarm`, `sent_to_review`, `rejected`.
 
 ## Data
@@ -77,6 +94,6 @@ All settings are environment variables starting with `KWELI_`. See [`backend/app
 
 1. Desk web app (Next.js) with single sign-on and two-factor authentication. It replaces the desk tokens.
 2. Live updates to the desk (WebSockets) and alert grouping by county.
-3. Claims workflow, medical review and the fact-check library.
+3. Claims workflow, editor approval and the fact-check library.
 4. Media and AI checks as background jobs (Celery): OCR, transcription, reverse image search, Claude analysis.
 5. Importing earlier reports from the Google Sheet.
