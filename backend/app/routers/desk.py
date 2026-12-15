@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import alerts, audit
+from ..claude import Claude, get_claude, require_claude
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import hamming
@@ -18,6 +19,7 @@ from ..models import (
     DeskNote,
     FactCheck,
     FactCheckReport,
+    PhotoReading,
     Report,
     StoryLead,
     StoryLeadReport,
@@ -29,6 +31,7 @@ from ..schemas import (
     CountySummary,
     DeskMe,
     NoteOut,
+    PhotoReadingOut,
     ReportDetail,
     ReportSummary,
     ReportUpdate,
@@ -89,6 +92,7 @@ def me(user: DeskUser = Depends(require_desk_user), settings: Settings = Depends
         team=_team(settings),
         is_editor=user.label in settings.desk_editors,
         editors=sorted(settings.desk_editors),
+        claude=bool(settings.anthropic_api_key),
     )
 
 
@@ -181,6 +185,7 @@ def get_report(
                 id=str(a.id), position=a.position, mime=a.mime, size_bytes=a.size_bytes, width=a.width,
                 height=a.height, sha256=a.sha256, dhash=a.dhash, file_date=a.file_date,
                 url=f"/v1/desk/attachments/{a.id}", seen_before=seen[:20],
+                reading=_reading_out(_latest_reading(db, a.id)),
             )
         )
     return ReportDetail(
@@ -259,6 +264,71 @@ def update_report(
         background.add_task(notify_alert, settings, alert_change)
     db.expire_all()
     return get_report(ref, include_contact=False, db=db, user=user, cipher=cipher)
+
+
+def _latest_reading(db: Session, attachment_id: uuid.UUID) -> PhotoReading | None:
+    return db.scalar(
+        select(PhotoReading)
+        .where(PhotoReading.attachment_id == attachment_id)
+        .order_by(PhotoReading.created_at.desc())
+        .limit(1)
+    )
+
+
+def _reading_out(p: PhotoReading | None) -> dict | None:
+    if p is None:
+        return None
+    return {**p.result, "model": p.model, "read_by": p.created_by, "read_at": p.created_at}
+
+
+def _photo_context(r: Report) -> str:
+    """What Claude is told about the report. Never the reporter's contact details."""
+    lines = [
+        f"Report {r.ref}, received {r.created_at:%d %b %Y}.",
+        f"County: {r.county.name}. Place: {r.place or 'not given'}.",
+        f"Kind of event: {r.category or 'not given'}. Started: {r.started or 'not given'}.",
+        f"People or animals affected, as reported: {r.affected or 'not given'}.",
+        "Report text (from a member of the public, unverified):",
+        r.text,
+        "",
+        "Describe the photo sent with this report.",
+    ]
+    return "\n".join(lines)
+
+
+@router.post(
+    "/attachments/{attachment_id}/read",
+    response_model=PhotoReadingOut,
+    summary="Have Claude read a photo (logged; reuses an earlier reading unless again=true)",
+)
+def read_photo(
+    attachment_id: uuid.UUID,
+    again: bool = Query(False, description="Read it again even if Claude already has"),
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    storage: Storage = Depends(get_storage),
+    claude: Claude | None = Depends(get_claude),
+):
+    a = db.get(Attachment, attachment_id)
+    if a is None:
+        raise HTTPException(404, "Photo not found")
+    existing = _latest_reading(db, a.id)
+    if existing is not None and not again:
+        return _reading_out(existing)
+    helper = require_claude(claude)
+    reading = helper.read_photo(storage.get(a.storage_key), _photo_context(a.report))
+    p = PhotoReading(
+        attachment_id=a.id, model=helper.model, result=reading.model_dump(), created_by=user.label
+    )
+    db.add(p)
+    audit.record(
+        db, actor=user.label, action="attachment.read_by_claude", entity_type="report",
+        entity_id=a.report.ref,
+        attachment=str(a.id), model=helper.model,
+    )
+    db.commit()
+    db.refresh(p)
+    return _reading_out(p)
 
 
 @router.get("/attachments/{attachment_id}", summary="Download a photo (logged)")

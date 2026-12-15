@@ -107,6 +107,15 @@ Internal briefs for the newsroom (rules in [`backend/app/leads.py`](../backend/a
 
 Report and alert details include `story_leads`.
 
+### Claude
+
+Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude": true`). Without it they return 503 with a plain message. Code: [`backend/app/claude.py`](../backend/app/claude.py). Requests use Claude Opus 5.5 (`KWELI_CLAUDE_MODEL`), structured outputs and server-side fallbacks. Contact details are never sent.
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/v1/desk/attachments/{id}/read?again=` | Claude's reading of a photo: description, text in the photo, fit with the report, time and place clues, signs of reuse, identifying details, checks to do. Saved in `photo_readings` and reused unless `again=true`. Logged. Report details include the latest reading per photo. |
+| `POST` | `/v1/desk/leads/{ref}/draft` | Fill a story lead's empty parts with a Claude draft from its ticked material |
+
 ### Dashboard
 
 | Method | Path | What it does |
@@ -125,6 +134,7 @@ Report and alert details include `story_leads`.
 | `desk_notes` | Notes the desk adds to a report |
 | `alerts`, `alert_reports` | Outbreak alerts and the reports in them. A report is in at most one alert. |
 | `story_leads`, `story_lead_reports`, `story_lead_fact_checks` | Story leads and their ticked material |
+| `photo_readings` | Claude's readings of report photos |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 
 Database changes go in `backend/alembic/versions/` as numbered migrations. They run automatically when the API starts.

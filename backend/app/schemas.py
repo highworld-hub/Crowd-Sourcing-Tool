@@ -141,6 +141,21 @@ class AttachmentOut(BaseModel):
     seen_before: list[str] = Field(
         default_factory=list, description="Other reports with a near-identical photo"
     )
+    reading: "PhotoReadingOut | None" = Field(default=None, description="Claude's latest reading, if any")
+
+
+class PhotoReadingOut(BaseModel):
+    description: str
+    visible_text: str
+    matches_report: str
+    matches_report_why: str
+    time_and_place_clues: str
+    reuse_or_editing_signs: str
+    identifying_details: list[str]
+    checks_to_do: list[str]
+    model: str
+    read_by: str
+    read_at: datetime
 
 
 class NoteOut(BaseModel):
@@ -216,6 +231,7 @@ class DeskMe(BaseModel):
     team: list[str] = Field(description="Every desk user, for assignment")
     is_editor: bool = False
     editors: list[str] = Field(default_factory=list, description="Desk users who approve fact-checks")
+    claude: bool = Field(default=False, description="Whether Claude photo reading and drafting are set up")
 
 
 # ---------- Fact-checks ----------
@@ -624,3 +640,4 @@ class Dashboard(BaseModel):
 
 ReportDetail.model_rebuild()
 AlertDetail.model_rebuild()
+AttachmentOut.model_rebuild()

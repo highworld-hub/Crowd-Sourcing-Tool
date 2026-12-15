@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .claude import ClaudeUnavailable
 from .config import get_settings
 from .db import get_db
 from .routers import alerts, dashboard, desk, factchecks, leads, public
@@ -44,6 +45,10 @@ def create_app() -> FastAPI:
         except Exception:
             return JSONResponse({"ok": False, "db": False}, status_code=503)
         return {"ok": True, "db": True}
+
+    @app.exception_handler(ClaudeUnavailable)
+    async def claude_unavailable(request, exc: ClaudeUnavailable):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     app.include_router(public.router)
     app.include_router(desk.router)

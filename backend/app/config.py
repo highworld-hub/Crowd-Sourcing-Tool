@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     smtp_from: str | None = None
     notify_email: str | None = None
 
+    # Claude (photo reading, story lead drafts). Leave the key empty to switch these features off.
+    # Create a key at console.anthropic.com. Report text and photos are sent to Anthropic; contacts never are.
+    anthropic_api_key: str | None = None
+    claude_model: str = "claude-opus-5-5"
+
 
 @lru_cache
 def get_settings() -> Settings:

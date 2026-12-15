@@ -17,14 +17,16 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import alerts as alert_rules
 from .. import audit
+from ..claude import Claude, get_claude, require_claude
 from ..db import get_db
-from ..leads import brief_text, template, verification_for
+from ..leads import brief_text, claude_material, template, verification_for
 from ..models import (
     Alert,
     Attachment,
     AuditEvent,
     FactCheck,
     FactCheckReport,
+    PhotoReading,
     Report,
     StoryLead,
     StoryLeadFactCheck,
@@ -417,6 +419,45 @@ def fill_from_template(ref: str, db: Session = Depends(get_db), user: DeskUser =
         entity_type="story_lead",
         entity_id=lead.ref,
         fields=filled,
+    )
+    return _reload(db, ref)
+
+
+@router.post("/{ref}/draft", response_model=LeadDetail, summary="Draft empty parts with Claude")
+def draft_with_claude(
+    ref: str,
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    claude: Claude | None = Depends(get_claude),
+):
+    lead = _get(db, ref)
+    _require_draft(lead)
+    if not lead.reports and not lead.fact_checks:
+        raise HTTPException(422, "Tick at least one report or fact-check first")
+    helper = require_claude(claude)
+    attachment_ids = [a.id for r in lead.reports for a in r.attachments]
+    readings = {}
+    if attachment_ids:
+        for p in db.scalars(
+            select(PhotoReading)
+            .where(PhotoReading.attachment_id.in_(attachment_ids))
+            .order_by(PhotoReading.created_at)
+        ):
+            readings[p.attachment_id] = p.result  # latest wins
+    draft = helper.draft_lead(claude_material(lead, readings))
+
+    filled = []
+    verification = verification_for(lead.reports, sum(1 for f in lead.fact_checks if f.status == "approved"))
+    if verification != lead.verification:
+        lead.verification = verification
+        filled.append("verification")
+    for field, value in draft.model_dump().items():
+        if value.strip() and not getattr(lead, field):
+            setattr(lead, field, value.strip())
+            filled.append(field)
+    audit.record(
+        db, actor=user.label, action="lead.claude_drafted", entity_type="story_lead", entity_id=lead.ref,
+        fields=filled, model=helper.model,
     )
     return _reload(db, ref)
 
