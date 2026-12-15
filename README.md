@@ -57,7 +57,7 @@ Willow Health Media website (WordPress)
 
 1. **Now: report form and Google Sheet**, so reports start coming in.
 2. **In progress: the real backend.** The intake API and database are built and tested on GitHub (see `backend/`). Once it runs on your server, the form only changes its `endpoint`.
-3. **In progress: the verification desk.** Built so far (`desk-app/`): inbox, report page, assignment, notes, county map, fact-checks with editor approval, and outbreak alerts. Next: story leads, dashboard, Claude photo reading, then single sign-on with two-factor sign-in.
+3. **In progress: the verification desk.** Built so far (`desk-app/`): inbox, report page, assignment, notes, county map, fact-checks with editor approval, outbreak alerts and story leads. Next: dashboard, Claude photo reading, then single sign-on with two-factor sign-in.
 4. **Then: the AI and media pipeline** (Claude, OCR, Whisper, reverse image search), WhatsApp intake, story leads for the newsroom.
 
 The full plan is in [`prototype/README.md`](prototype/README.md).

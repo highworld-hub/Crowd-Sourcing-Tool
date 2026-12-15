@@ -224,6 +224,81 @@ class AlertReport(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class StoryLead(Base):
+    """An internal brief for the newsroom, built from reports, alerts and fact-checks.
+
+    draft -> sent (marked as sent to the newsroom). Nothing is published from the portal.
+    """
+
+    __tablename__ = "story_leads"
+    __table_args__ = (CheckConstraint("status in ('draft','sent')", name="ck_story_leads_status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ref: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(8), default="draft", index=True)
+    verification: Mapped[str] = mapped_column(String(20), default="unverified")
+    county_code: Mapped[int | None] = mapped_column(ForeignKey("counties.code"), index=True)
+    topic: Mapped[str | None] = mapped_column(String(20))
+    title: Mapped[str | None] = mapped_column(String(300))  # working headline
+    summary: Mapped[str | None] = mapped_column(Text)
+    known: Mapped[str | None] = mapped_column(Text)
+    unknown: Mapped[str | None] = mapped_column(Text)
+    reporter_followup: Mapped[str | None] = mapped_column(Text)
+    angles: Mapped[str | None] = mapped_column(Text)
+    advice: Mapped[str | None] = mapped_column(Text)  # public-health advice the story should carry
+    # [{"title": ..., "url": ...}]
+    sources: Mapped[list] = mapped_column(JSONB, default=list)
+    # A photo from one of the lead's reports, flagged for the newsroom to consider.
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attachments.id", ondelete="SET NULL"))
+    photo_note: Mapped[str | None] = mapped_column(Text)
+    alert_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("alerts.id", ondelete="SET NULL"))
+    created_by: Mapped[str] = mapped_column(String(80))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_by: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    county: Mapped[County | None] = relationship(lazy="joined")
+    alert: Mapped["Alert | None"] = relationship(lazy="joined")
+    photo: Mapped[Attachment | None] = relationship()
+    reports: Mapped[list[Report]] = relationship(
+        secondary="story_lead_reports", order_by="Report.created_at", viewonly=True
+    )
+    fact_checks: Mapped[list[FactCheck]] = relationship(
+        secondary="story_lead_fact_checks", order_by="FactCheck.created_at", viewonly=True
+    )
+
+
+class StoryLeadReport(Base):
+    """Reports ticked as source material for a story lead."""
+
+    __tablename__ = "story_lead_reports"
+
+    lead_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("story_leads.id", ondelete="CASCADE"), primary_key=True
+    )
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class StoryLeadFactCheck(Base):
+    """Fact-checks ticked as source material for a story lead."""
+
+    __tablename__ = "story_lead_fact_checks"
+
+    lead_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("story_leads.id", ondelete="CASCADE"), primary_key=True
+    )
+    fact_check_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("fact_checks.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
 class AuditEvent(Base):
     """Append-only record of who did what. Rows are never updated or deleted by the application."""
 

@@ -15,6 +15,7 @@ from .reference import (
     STATUSES,
     TOPICS,
     VERDICTS,
+    VERIFICATION,
 )
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -178,6 +179,7 @@ class ReportDetail(ReportSummary):
     updated_at: datetime
     fact_checks: list["FactCheckLinkOut"] = Field(default_factory=list)
     alert: "AlertLinkOut | None" = None
+    story_leads: list["LeadLinkOut"] = Field(default_factory=list)
 
 
 class ReportUpdate(BaseModel):
@@ -448,6 +450,133 @@ class AlertDetail(AlertSummary):
     close_note: str | None
     linked_reports: list[ReportSummary]
     history: list[HistoryItem]
+    story_leads: list["LeadLinkOut"] = Field(default_factory=list)
+
+
+# ---------- Story leads ----------
+
+
+class LeadCreate(BaseModel):
+    """Start a lead from an alert, a report, an approved fact-check, or from scratch (none of them)."""
+
+    model_config = ConfigDict(extra="forbid")
+    alert_ref: str | None = Field(default=None, max_length=20)
+    report_ref: str | None = Field(default=None, max_length=20)
+    fact_check_ref: str | None = Field(default=None, max_length=20)
+    title: str | None = Field(default=None, max_length=300)
+
+
+class LeadUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verification: str | None = None
+    county: str | None = Field(default=None, description='County name, or "" for none')
+    topic: str | None = Field(default=None, description='A fact-check topic, or "" for none')
+    title: str | None = Field(default=None, max_length=300)
+    summary: str | None = Field(default=None, max_length=4000)
+    known: str | None = Field(default=None, max_length=8000)
+    unknown: str | None = Field(default=None, max_length=4000)
+    reporter_followup: str | None = Field(default=None, max_length=2000)
+    angles: str | None = Field(default=None, max_length=4000)
+    advice: str | None = Field(default=None, max_length=4000)
+    sources: list[SourceIn] | None = Field(default=None, max_length=30)
+    photo_id: str | None = Field(default=None, description='A photo from a ticked report, or "" for none')
+    photo_note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator(
+        "title", "summary", "known", "unknown", "reporter_followup", "angles", "advice", "photo_note",
+        mode="before",
+    )
+    @classmethod
+    def _text(cls, v):
+        # Keep line breaks: these are multi-line boxes.
+        return _CONTROL.sub("", v).strip() if isinstance(v, str) else v
+
+    @field_validator("verification")
+    @classmethod
+    def _verification(cls, v):
+        if v is not None and v not in VERIFICATION:
+            raise ValueError(f"verification must be one of {', '.join(VERIFICATION)}")
+        return v
+
+    @field_validator("county")
+    @classmethod
+    def _county(cls, v):
+        if v not in (None, "") and v not in COUNTY_CODE_BY_NAME:
+            raise ValueError("unknown county")
+        return v
+
+    @field_validator("topic")
+    @classmethod
+    def _topic(cls, v):
+        if v not in (None, "") and v not in TOPICS:
+            raise ValueError(f"topic must be one of {', '.join(TOPICS)}")
+        return v
+
+
+class MaterialIn(BaseModel):
+    """The full set of ticked material. Replaces what was ticked before."""
+
+    model_config = ConfigDict(extra="forbid")
+    report_refs: list[str] = Field(default_factory=list, max_length=200)
+    fact_check_refs: list[str] = Field(default_factory=list, max_length=100)
+
+
+class LeadSummary(BaseModel):
+    ref: str
+    status: str
+    verification: str
+    county: str | None
+    topic: str | None
+    title: str | None
+    summary: str | None
+    reports: int
+    fact_checks: int
+    alert_ref: str | None
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    sent_at: datetime | None
+    sent_by: str | None
+
+
+class LeadPhoto(BaseModel):
+    id: str
+    report_ref: str
+    position: int
+    url: str
+
+
+class LeadDetail(LeadSummary):
+    known: str | None
+    unknown: str | None
+    reporter_followup: str | None
+    angles: str | None
+    advice: str | None
+    sources: list[dict]
+    photo: LeadPhoto | None
+    photo_options: list[LeadPhoto] = Field(default_factory=list, description="Photos from the ticked reports")
+    photo_note: str | None
+    linked_reports: list[ReportSummary]
+    linked_fact_checks: list[FactCheckLinkOut]
+    history: list[HistoryItem]
+
+
+class LeadOptions(BaseModel):
+    """Material that can be ticked: recent incident reports and approved fact-checks."""
+
+    reports: list[ReportSummary]
+    fact_checks: list[FactCheckLinkOut]
+
+
+class BriefOut(BaseModel):
+    text: str
+
+
+class LeadLinkOut(BaseModel):
+    ref: str
+    status: str
+    title: str | None
 
 
 ReportDetail.model_rebuild()
+AlertDetail.model_rebuild()

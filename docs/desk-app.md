@@ -11,6 +11,7 @@ The desk app is the private website the Willow Health Media team uses to work on
 | **Reports** | See new reports first. Filter by status, type, county or who they're assigned to, and search by reference, place or words in the report. The list refreshes every minute. |
 | **One report** | Read the full report, see the photos, and spot pictures already sent with other reports. Show the reporter's contact details (logged), change the status, assign it, and add desk notes. |
 | **Fact-checks** | The internal fact-check library. Start a fact-check from a claim report (or from scratch), link other reports of the same claim, write the verdict, headline, explanation and sources, and send it to an editor for approval. |
+| **Story leads** | Internal briefs for the newsroom. Start one from an alert, a report or from scratch, tick the source material, fill the brief from the template and edit it, then copy it as plain text and mark it as sent. |
 | **County map** | Kenya's 47 counties shaded by incident reports in the last 72 hours or claim reports in the last 30 days. Counties with an active alert are outlined (red high, amber medium, dashed blue low). Click a county to jump to its reports and alerts. |
 
 Everything a desk user opens or changes is written to the audit log with their name: viewing a report, a photo or contact details, status changes, assignments and notes.
@@ -80,6 +81,26 @@ KWELI_DESK_EDITORS=["amina","james"]
 
 Restart the API after changing it (`docker compose up -d api`). Have at least two editors, so each can approve the other's fact-checks.
 
+## Story leads
+
+A story lead is an internal brief for the Willow Health Media newsroom. Nothing is published from the desk; the newsroom does its own reporting and decides what to publish.
+
+1. **Start** from an alert (**Start a story lead from this alert**), a report, or with **New story lead** on the Story leads page. Starting from an alert ticks its reports (not the false alarms). Starting from a report ticks it, and any approved fact-check linked to it.
+2. **Tick the source material** with **Choose material**: incident reports from the last 7 days (from the lead's county, or all counties) and approved fact-checks.
+3. **Fill from template** fills the empty boxes from the ticked material. It never overwrites what you wrote, and:
+   - uses only structured facts (place, kind of event, numbers, desk status), never the report text, which can name people;
+   - says how many reports are confirmed and marks the rest unverified;
+   - doesn't name a disease, and notes that no diagnosis has been confirmed;
+   - gives report references for follow-up, never contact details;
+   - suggests standard public-health advice for the kind of event. Check it against current Ministry of Health guidance.
+4. **Edit the brief:** verification status, county, topic, working headline, summary, what we know, what we don't know yet, follow-up with the reporter, possible angles, public-health advice, sources, and optionally a photo to flag from one of the ticked reports.
+5. **Copy brief** saves your changes and puts the whole brief on the clipboard as plain text, for the newsroom's own tools. **Preview brief** shows it first. Each copy is logged.
+6. **Mark as sent to newsroom** files it under *Sent to newsroom* and locks it. It needs a working headline and a summary. **Reopen to edit** makes it a draft again.
+
+Before sending, check: unverified reports are marked unverified; no disease is named unless health authorities confirmed it; no reporter or patient can be identified; people to contact are named by role, not by name. For a flagged photo, check for faces, names and house numbers. The newsroom must get the sender's permission before using it.
+
+"Draft with Claude" will be added with Claude photo reading.
+
 ## Run it on your PC
 
 You need Docker Desktop running. From the project folder in the VS Code terminal:
@@ -126,6 +147,5 @@ The API only accepts requests from addresses listed in `KWELI_ALLOWED_ORIGINS`, 
 
 ## Next versions
 
-- Story leads: turn reports into briefs for the newsroom
 - Single sign-on and two-factor sign-in
 - Deploying the desk app to the server alongside the API

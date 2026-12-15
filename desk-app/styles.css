@@ -239,6 +239,23 @@ details input[type="search"] { width: 100%; margin-bottom: 8px; }
 .legend i.ring.sev-medium { border-color: var(--sev-medium); }
 .legend i.ring.sev-low { border-color: var(--sev-low); border-style: dashed; }
 
+/* Story leads */
+.pill.l-draft { background: var(--sunk); color: var(--muted); }
+.pill.l-sent { background: var(--good-bg); color: var(--good); }
+.pill.vf-unverified { background: var(--warn-bg); color: var(--warn); }
+.pill.vf-partly_confirmed { background: var(--info-bg); color: #05748b; }
+.pill.vf-confirmed { background: var(--good-bg); color: var(--good); }
+.pill.vf-fact_checked { background: #ece6fb; color: #5b3fb5; }
+.row.lead-row { border-left-color: var(--leaf); }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.picker h3 { font-size: .9rem; margin: 12px 0 6px; }
+.ticks { display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
+.tick { display: flex; gap: 8px; align-items: flex-start; font-size: .88rem; overflow-wrap: anywhere; cursor: pointer; }
+.tick input { margin-top: 3px; flex: none; }
+.viewer.brief .card { width: min(760px, 100%); max-height: 90vh; overflow: auto; }
+.viewer.brief textarea { width: 100%; font: .85rem/1.5 ui-monospace, Consolas, monospace; }
+.viewer.brief button { position: static; }
+
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 8px; z-index: 30; font-weight: 700; }
 .toast.bad { background: var(--bad); }
 
@@ -246,7 +263,7 @@ details input[type="search"] { width: 100%; margin-bottom: 8px; }
   .detail, .mapwrap { grid-template-columns: 1fr; }
   .side { position: static; }
   .row { grid-template-columns: 1fr; }
-  .two, .srcrow { grid-template-columns: 1fr; }
+  .two, .three, .srcrow { grid-template-columns: 1fr; }
   .row .side { justify-items: start; text-align: left; grid-auto-flow: column; justify-content: start; }
   .who span::before { content: ""; }
 }

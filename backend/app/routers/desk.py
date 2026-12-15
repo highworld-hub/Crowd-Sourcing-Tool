@@ -11,7 +11,17 @@ from .. import alerts, audit
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import hamming
-from ..models import Alert, Attachment, County, DeskNote, FactCheck, FactCheckReport, Report
+from ..models import (
+    Alert,
+    Attachment,
+    County,
+    DeskNote,
+    FactCheck,
+    FactCheckReport,
+    Report,
+    StoryLead,
+    StoryLeadReport,
+)
 from ..notify import notify_alert
 from ..reference import COUNTY_CODE_BY_NAME, KINDS, STATUSES
 from ..schemas import (
@@ -184,6 +194,15 @@ def get_report(
         notes=[NoteOut(author=n.author, body=n.body, created_at=n.created_at) for n in r.notes],
         updated_at=r.updated_at,
         alert=_alert_link(alerts.alert_for_report(db, r)),
+        story_leads=[
+            {"ref": s.ref, "status": s.status, "title": s.title}
+            for s in db.scalars(
+                select(StoryLead)
+                .join(StoryLeadReport, StoryLeadReport.lead_id == StoryLead.id)
+                .where(StoryLeadReport.report_id == r.id)
+                .order_by(StoryLead.created_at.desc())
+            )
+        ],
         fact_checks=[
             {
                 "ref": f.ref,

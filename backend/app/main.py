@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .routers import alerts, desk, factchecks, public
+from .routers import alerts, desk, factchecks, leads, public
 
 
 def create_app() -> FastAPI:
@@ -23,7 +23,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "Authorization"],
         expose_headers=["X-Total-Count"],
         max_age=600,
@@ -49,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(desk.router)
     app.include_router(factchecks.router)
     app.include_router(alerts.router)
+    app.include_router(leads.router)
     return app
 
 

@@ -49,3 +49,8 @@ ALERT_STATUSES = ("active", "closed")
 ALERT_SEVERITIES = ("low", "medium", "high")
 # Report statuses that don't count towards an alert's size or severity.
 NOT_COUNTED_STATUSES = ("false_alarm", "rejected")
+
+# Story leads: internal briefs for the newsroom.
+LEAD_STATUSES = ("draft", "sent")
+VERIFICATION = ("unverified", "partly_confirmed", "confirmed", "fact_checked")
+LEAD_MATERIAL_DAYS = 7  # incident reports offered as source material
