@@ -6,7 +6,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .reference import CATEGORIES, CHANNELS, COUNTY_CODE_BY_NAME, STARTED, STATUSES
+from .reference import (
+    CATEGORIES,
+    CHANNELS,
+    COUNTY_CODE_BY_NAME,
+    HARM_LEVELS,
+    STARTED,
+    STATUSES,
+    TOPICS,
+    VERDICTS,
+)
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -167,6 +176,7 @@ class ReportDetail(ReportSummary):
     attachments: list[AttachmentOut]
     notes: list[NoteOut]
     updated_at: datetime
+    fact_checks: list["FactCheckLinkOut"] = Field(default_factory=list)
 
 
 class ReportUpdate(BaseModel):
@@ -199,3 +209,188 @@ class CountySummary(BaseModel):
 class DeskMe(BaseModel):
     label: str
     team: list[str] = Field(description="Every desk user, for assignment")
+    is_editor: bool = False
+    editors: list[str] = Field(default_factory=list, description="Desk users who approve fact-checks")
+
+
+# ---------- Fact-checks ----------
+
+
+class SourceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=300)
+    url: str = Field(default="", max_length=1000)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _title(cls, v):
+        return _clean(v) if isinstance(v, str) else v
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        v = v.strip()
+        if v and not re.match(r"^https?://", v, re.I):
+            raise ValueError("Source links must start with http:// or https://")
+        return v
+
+
+class FactCheckCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    claim: str = Field(min_length=5, max_length=4000)
+    topic: str = "other"
+    harm: str | None = None
+    report_refs: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("claim", mode="before")
+    @classmethod
+    def _claim(cls, v):
+        return _clean(v) if isinstance(v, str) else v
+
+    @field_validator("topic")
+    @classmethod
+    def _topic(cls, v):
+        if v not in TOPICS:
+            raise ValueError(f"topic must be one of {', '.join(TOPICS)}")
+        return v
+
+    @field_validator("harm")
+    @classmethod
+    def _harm(cls, v):
+        if v is not None and v not in HARM_LEVELS:
+            raise ValueError("harm must be low, medium or high")
+        return v
+
+
+class FactCheckUpdate(BaseModel):
+    """Fields left out are kept. Send "" to clear a text field."""
+
+    model_config = ConfigDict(extra="forbid")
+    claim: str | None = Field(default=None, min_length=5, max_length=4000)
+    topic: str | None = None
+    harm: str | None = None
+    verdict: str | None = None
+    headline_en: str | None = Field(default=None, max_length=300)
+    headline_sw: str | None = Field(default=None, max_length=300)
+    explanation_en: str | None = Field(default=None, max_length=8000)
+    explanation_sw: str | None = Field(default=None, max_length=8000)
+    sources: list[SourceIn] | None = Field(default=None, max_length=30)
+    expert_name: str | None = Field(default=None, max_length=200)
+    expert_note: str | None = Field(default=None, max_length=4000)
+
+    @field_validator(
+        "claim",
+        "headline_en",
+        "headline_sw",
+        "explanation_en",
+        "explanation_sw",
+        "expert_name",
+        "expert_note",
+        mode="before",
+    )
+    @classmethod
+    def _text(cls, v):
+        return _clean(v) if isinstance(v, str) else v
+
+    @field_validator("topic")
+    @classmethod
+    def _topic(cls, v):
+        if v is not None and v not in TOPICS:
+            raise ValueError(f"topic must be one of {', '.join(TOPICS)}")
+        return v
+
+    @field_validator("harm")
+    @classmethod
+    def _harm(cls, v):
+        if v is not None and v not in HARM_LEVELS:
+            raise ValueError("harm must be low, medium or high")
+        return v
+
+    @field_validator("verdict")
+    @classmethod
+    def _verdict(cls, v):
+        if v not in (None, "") and v not in VERDICTS:
+            raise ValueError(f"verdict must be one of {', '.join(VERDICTS)}")
+        return v
+
+
+class ReviewNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=4000)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _note(cls, v):
+        return _clean(v) if isinstance(v, str) else v
+
+
+class CorrectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=5, max_length=4000)
+    verdict: str | None = None
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _note(cls, v):
+        return _clean(v) if isinstance(v, str) else v
+
+    @field_validator("verdict")
+    @classmethod
+    def _verdict(cls, v):
+        if v not in (None, "") and v not in VERDICTS:
+            raise ValueError(f"verdict must be one of {', '.join(VERDICTS)}")
+        return v or None
+
+
+class LinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    report_ref: str = Field(min_length=3, max_length=20)
+
+
+class FactCheckSummary(BaseModel):
+    ref: str
+    status: str
+    claim: str
+    topic: str
+    harm: str
+    verdict: str | None
+    headline_en: str | None
+    approvals: int
+    approvals_needed: int
+    reports: int
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    approved_at: datetime | None
+
+
+class HistoryItem(BaseModel):
+    at: datetime
+    actor: str
+    action: str
+    details: dict
+
+
+class FactCheckDetail(FactCheckSummary):
+    headline_sw: str | None
+    explanation_en: str | None
+    explanation_sw: str | None
+    sources: list[dict]
+    expert_name: str | None
+    expert_note: str | None
+    approved_by: list[dict]
+    corrections: list[dict]
+    linked_reports: list[ReportSummary]
+    history: list[HistoryItem]
+    can_approve: bool = Field(description="Whether the signed-in user may approve it now")
+
+
+class FactCheckLinkOut(BaseModel):
+    ref: str
+    status: str
+    verdict: str | None
+    headline_en: str | None
+    claim: str
+
+
+ReportDetail.model_rebuild()

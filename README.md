@@ -1,6 +1,6 @@
 # Kweli Afya
 
-**Kweli Afya by Willow Health Media** is a health verification portal for Kenya. Members of the public report health events and claims. The verification desk checks them with medical reviewers, and verified material goes to county health teams and to the Willow Health Media newsroom.
+**Kweli Afya by Willow Health Media** is a health verification portal for Kenya. Members of the public report health events and claims. The verification desk checks them against official health sources, and verified material goes to county health teams and to the Willow Health Media newsroom.
 
 This repository starts with the public piece: **a report form you can embed in the Willow Health Media WordPress site.** The verification desk and backend come next (see the roadmap below).
 
@@ -12,7 +12,7 @@ This repository starts with the public piece: **a report form you can embed in t
 | [`apps-script/`](apps-script/) | Google Apps Script that saves reports to a Google Sheet and photos to a private Drive folder. A temporary backend until the real API exists. |
 | [`wordpress/kweli-afya-report/`](wordpress/kweli-afya-report/) | WordPress plugin. Adds the `[kweli_afya_report]` shortcode and a settings page. |
 | [`backend/`](backend/) | The real Kweli Afya API: FastAPI, PostgreSQL with PostGIS, encrypted contact details, photo checks and fingerprints, an audit log, and desk endpoints. See [docs/backend.md](docs/backend.md). |
-| [`desk-app/`](desk-app/) | The verification desk, first version: sign in, report inbox, report page (photos, contact, status, assignment, notes) and county map. Plain HTML, CSS and JavaScript, no build step. See [docs/desk-app.md](docs/desk-app.md). |
+| [`desk-app/`](desk-app/) | The verification desk: sign in, report inbox, report page (photos, contact, status, assignment, notes), fact-checks with editor approval, and county map. Plain HTML, CSS and JavaScript, no build step. See [docs/desk-app.md](docs/desk-app.md). |
 | [`deploy/`](deploy/) | Production setup for your own server: Docker Compose, Caddy (automatic HTTPS) and nightly backups. See [docs/deploy-own-server.md](docs/deploy-own-server.md). |
 | [`compose.yaml`](compose.yaml) | Local development: database, Redis, the API with live reload, and the desk app at `http://localhost:8080` |
 | [`docs/`](docs/) | Setup guides. |
@@ -57,7 +57,7 @@ Willow Health Media website (WordPress)
 
 1. **Now: report form and Google Sheet**, so reports start coming in.
 2. **In progress: the real backend.** The intake API and database are built and tested on GitHub (see `backend/`). Once it runs on your server, the form only changes its `endpoint`.
-3. **In progress: the verification desk.** First version built (`desk-app/`): inbox, report page, assignment, notes, county map, with personal access codes. Next: fact-checks, story leads, outbreak alerts, then single sign-on with two-factor sign-in.
+3. **In progress: the verification desk.** Built so far (`desk-app/`): inbox, report page, assignment, notes, county map, and fact-checks with editor approval. Next: outbreak alerts, story leads, dashboard, Claude photo reading, then single sign-on with two-factor sign-in.
 4. **Then: the AI and media pipeline** (Claude, OCR, Whisper, reverse image search), WhatsApp intake, story leads for the newsroom.
 
 The full plan is in [`prototype/README.md`](prototype/README.md).

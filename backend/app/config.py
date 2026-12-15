@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     # Desk access tokens, as "label:sha256-of-token". Interim until single sign-on with MFA.
     # Generate with: python -m app.tokens new <label>
     desk_tokens: list[str] = Field(default_factory=list)
+    # Desk users (token labels) who are editors: they approve fact-checks and add corrections.
+    desk_editors: list[str] = Field(default_factory=list)
 
     # File storage: "local" (a folder) or "s3" (MinIO on your own server, or any S3-compatible store).
     storage_backend: str = "local"

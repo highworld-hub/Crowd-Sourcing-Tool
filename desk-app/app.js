@@ -38,6 +38,34 @@ const CHANNEL = {
 };
 const STARTED = { today: "Today", days: "In the last few days", week: "More than a week ago" };
 const LANG = { en: "English", sw: "Kiswahili" };
+const TOPIC = {
+  vaccines: "Vaccines", malaria: "Malaria", cholera: "Cholera", mpox: "Mpox",
+  maternal: "Maternal and child health", chronic: "Chronic disease", antibiotics: "Antibiotics and medicines",
+  outbreak: "Outbreaks", zoonotic: "Animal-borne disease", other: "Other"
+};
+const VERDICT = { false: "False", misleading: "Misleading", context: "Missing context", true: "True", unproven: "Unproven" };
+const FC_STATUS = { draft: "Draft", in_review: "Waiting for approval", approved: "Approved" };
+const HARM = { low: "Low", medium: "Medium", high: "High" };
+const HARM_HINT = {
+  high: "High harm: people could be hurt if they believe it. Give it priority, and consider asking a health expert.",
+  medium: "Medium harm: deal with it soon.",
+  low: "Low harm."
+};
+const DEFAULT_HARM = {
+  vaccines: "high", outbreak: "high", chronic: "high", antibiotics: "medium", malaria: "medium",
+  cholera: "medium", mpox: "medium", maternal: "medium", zoonotic: "low", other: "low"
+};
+const HISTORY = {
+  "fact_check.created": "started the fact-check",
+  "fact_check.edited": "edited",
+  "fact_check.report_linked": "linked a report",
+  "fact_check.report_unlinked": "unlinked a report",
+  "fact_check.submitted": "sent it for approval",
+  "fact_check.approval_added": "approved",
+  "fact_check.approved": "approved it",
+  "fact_check.sent_back": "sent it back to the desk",
+  "fact_check.corrected": "added a correction"
+};
 const COUNTIES = Object.keys(COUNTY_SHAPES).sort();
 
 /* ---------- Small helpers ---------- */
@@ -88,6 +116,8 @@ function ago(iso) {
 const pill = (cls, text) => h("span", { class: "pill " + cls }, text);
 const statusPill = (s) => pill("s-" + s, STATUS[s] || s);
 const kindPill = (k) => pill(k, KIND[k] || k);
+const verdictPill = (v) => (v ? pill("v-" + v, VERDICT[v] || v) : pill("", "No verdict yet"));
+const fcStatusPill = (s) => pill("f-" + s, FC_STATUS[s] || s);
 
 let toastTimer = null;
 function toast(msg, bad = false) {
@@ -183,9 +213,9 @@ async function route() {
     }
   }
   $("#top").hidden = false;
-  $("#who-label").textContent = session.me.label;
+  $("#who-label").textContent = session.me.label + (session.me.is_editor ? " (editor)" : "");
 
-  const section = parts[0] === "map" ? "map" : "reports";
+  const section = ["map", "factchecks"].includes(parts[0]) ? parts[0] : "reports";
   document.querySelectorAll("[data-nav]").forEach((a) => {
     a.toggleAttribute("aria-current", a.dataset.nav === section);
     if (a.dataset.nav === section) a.setAttribute("aria-current", "page");
@@ -193,6 +223,9 @@ async function route() {
 
   if (parts[0] === "reports" && parts[1]) return renderReport(view, decodeURIComponent(parts[1]));
   if (parts[0] === "map") return renderMap(view, params);
+  if (parts[0] === "factchecks" && parts[1] === "new") return renderNewFactCheck(view, params);
+  if (parts[0] === "factchecks" && parts[1]) return renderFactCheck(view, decodeURIComponent(parts[1]));
+  if (parts[0] === "factchecks") return renderFactChecks(view, params);
   if (parts[0] === "login") { location.hash = "#/reports"; return; }
   return renderInbox(view, params);
 }
@@ -409,7 +442,44 @@ async function renderReport(view, ref) {
 
     view.replaceChildren(
       h("a", { class: "back", href: "#/reports" }, "← All reports"),
-      h("div", { class: "detail" }, main, h("aside", { class: "side" }, workCard(r), contactCard(r), notesCard(r))));
+      h("div", { class: "detail" }, main, h("aside", { class: "side" }, workCard(r), factCheckCard(r), contactCard(r), notesCard(r))));
+  }
+
+  function factCheckCard(r) {
+    const linked = r.fact_checks || [];
+    const results = h("ul", { class: "minilist" });
+    const search = h("input", { type: "search", placeholder: "Search fact-checks", "aria-label": "Search fact-checks to link" });
+    let t;
+    search.addEventListener("input", () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        const q = search.value.trim();
+        if (q.length < 2) { results.replaceChildren(); return; }
+        try {
+          const rows = await api("/v1/desk/factchecks?limit=6&q=" + encodeURIComponent(q));
+          const fresh = rows.filter((f) => !linked.some((l) => l.ref === f.ref));
+          results.replaceChildren(...(fresh.length ? fresh.map((f) => h("li", {},
+            h("div", {}, h("b", {}, f.ref), h("div", { class: "muted small" }, f.headline_en || f.claim)),
+            h("button", { class: "btn small", type: "button", onclick: async () => {
+              try {
+                await api("/v1/desk/factchecks/" + encodeURIComponent(f.ref) + "/links", { method: "POST", body: { report_ref: r.ref } });
+                toast("Linked to " + f.ref);
+                draw(await api("/v1/desk/reports/" + encodeURIComponent(r.ref)));
+              } catch (e) { if (e.status !== 401) toast(e.message, true); }
+            } }, "Link"))) : [h("li", { class: "muted small" }, "No matching fact-checks.")]));
+        } catch (e) { if (e.status !== 401) toast(e.message, true); }
+      }, 350);
+    });
+    return h("section", { class: "card" },
+      h("h2", {}, "Fact-check"),
+      linked.length
+        ? h("ul", { class: "minilist" }, linked.map((f) => h("li", {},
+          h("div", {}, h("a", { href: "#/factchecks/" + encodeURIComponent(f.ref) }, f.ref),
+            h("div", { class: "muted small" }, f.headline_en || f.claim)),
+          h("div", {}, verdictPill(f.verdict), " ", fcStatusPill(f.status)))))
+        : h("p", { class: "muted" }, r.kind === "claim" ? "Not fact-checked yet." : "Usually for claims. Incidents are verified on the ground."),
+      h("a", { class: "btn ghost", href: "#/factchecks/new?report=" + encodeURIComponent(r.ref) }, "Start a fact-check from this report"),
+      h("details", {}, h("summary", {}, "Link to an existing fact-check"), search, results));
   }
 
   function photoTile(a) {
@@ -511,6 +581,414 @@ function openViewer(src) {
   document.body.append(v);
   document.addEventListener("keydown", onKey);
   $("button", v).focus();
+}
+
+/* ---------- Fact-checks: list ---------- */
+
+function fcHash(params) {
+  const q = new URLSearchParams();
+  for (const [k, v] of params) if (v) q.set(k, v);
+  const s = q.toString();
+  return "#/factchecks" + (s ? "?" + s : "");
+}
+
+async function renderFactChecks(view, params) {
+  document.title = "Fact-checks · Kweli Afya desk";
+  const state = {
+    status: params.get("status") || "",
+    topic: params.get("topic") || "",
+    verdict: params.get("verdict") || "",
+    q: params.get("q") || "",
+    page: Math.max(1, parseInt(params.get("page") || "1", 10) || 1)
+  };
+  const go = (changes) => {
+    const next = Object.assign({}, state, changes);
+    if (!("page" in changes)) next.page = 1;
+    location.hash = fcHash(Object.entries(next).map(([k, v]) => [k, k === "page" && v === 1 ? "" : v]));
+  };
+  const select = (label, key, options) => h("label", { class: "field" }, label,
+    h("select", { onchange: (e) => go({ [key]: e.target.value }) },
+      options.map(([v, t]) => h("option", { value: v, selected: state[key] === v }, t))));
+
+  const search = h("input", { type: "search", value: state.q, placeholder: "Reference, claim or headline" });
+  let searchTimer;
+  search.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { keepSearchFocus = true; go({ q: search.value.trim() }); }, 450);
+  });
+
+  const list = h("div", { class: "list", "aria-live": "polite" }, h("div", { class: "empty" }, "Loading fact-checks…"));
+  const pager = h("div", { class: "pager" });
+  const waiting = h("span", { class: "muted small" });
+
+  view.replaceChildren(
+    h("div", { class: "pagehead" },
+      h("div", {}, h("h1", {}, "Fact-checks"), waiting),
+      h("a", { class: "btn", href: "#/factchecks/new" }, "New fact-check")),
+    h("p", { class: "muted small" }, "Internal only. Verdicts are written by the desk and approved by an editor before the newsroom uses them."),
+    h("div", { class: "counts", role: "group", "aria-label": "Filter by stage" },
+      [["", "All"], ...Object.entries(FC_STATUS)].map(([v, t]) =>
+        h("button", { type: "button", class: "chip", "aria-pressed": String(state.status === v), onclick: () => go({ status: v }) }, t))),
+    h("div", { class: "filters" },
+      h("label", { class: "field search" }, "Search", search),
+      select("Topic", "topic", [["", "All topics"], ...Object.entries(TOPIC)]),
+      select("Verdict", "verdict", [["", "Any verdict"], ...Object.entries(VERDICT)])),
+    list, pager);
+  if (keepSearchFocus) {
+    keepSearchFocus = false;
+    search.focus();
+    search.setSelectionRange(search.value.length, search.value.length);
+  }
+
+  try {
+    const q = new URLSearchParams({ limit: CFG.pageSize, offset: (state.page - 1) * CFG.pageSize });
+    for (const k of ["status", "topic", "verdict", "q"]) if (state[k]) q.set(k, state[k]);
+    const res = await api("/v1/desk/factchecks?" + q, { raw: true });
+    const rows = await res.json();
+    const total = parseInt(res.headers.get("X-Total-Count") || String(rows.length), 10);
+    api("/v1/desk/factchecks?status=in_review&limit=1", { raw: true })
+      .then((r) => { const n = r.headers.get("X-Total-Count"); waiting.textContent = n && n !== "0" ? n + " waiting for approval" : ""; })
+      .catch(() => {});
+
+    if (!rows.length) {
+      const filtered = state.status || state.topic || state.verdict || state.q;
+      list.replaceChildren(h("div", { class: "empty" }, filtered
+        ? "No fact-checks match these filters."
+        : "No fact-checks yet. Start one from a claim report, or with New fact-check."));
+      return;
+    }
+    list.replaceChildren(...rows.map((f) => h("a", { class: "row fc-row", href: "#/factchecks/" + encodeURIComponent(f.ref) },
+      h("div", {}, h("div", { class: "ref" }, f.ref), h("div", { class: "when", title: fullDate(f.updated_at) }, "updated " + ago(f.updated_at))),
+      h("div", { class: "what" },
+        h("div", { class: "where" }, f.headline_en || f.claim),
+        h("div", { class: "text" }, (TOPIC[f.topic] || f.topic) + " · " + HARM[f.harm] + " harm" +
+          (f.headline_en ? " · Claim: " + f.claim : ""))),
+      h("div", { class: "side" },
+        h("div", {}, verdictPill(f.verdict), " ", fcStatusPill(f.status)),
+        h("div", {}, `${f.reports} ${f.reports === 1 ? "report" : "reports"}` +
+          ""),
+        h("div", {}, "By " + f.created_by)))));
+
+    const pages = Math.max(1, Math.ceil(total / CFG.pageSize));
+    const from = (state.page - 1) * CFG.pageSize + 1;
+    pager.replaceChildren(
+      h("span", {}, `Showing ${from}–${from + rows.length - 1} of ${total}`),
+      h("span", {},
+        h("button", { class: "btn ghost small", type: "button", disabled: state.page <= 1, onclick: () => go({ page: state.page - 1 }) }, "Previous"),
+        " ",
+        h("button", { class: "btn ghost small", type: "button", disabled: state.page >= pages, onclick: () => go({ page: state.page + 1 }) }, "Next")));
+  } catch (e) {
+    if (e.status !== 401) list.replaceChildren(h("div", { class: "empty" }, h("p", { class: "error" }, e.message)));
+  }
+}
+
+/* ---------- Fact-checks: start one ---------- */
+
+async function renderNewFactCheck(view, params) {
+  document.title = "New fact-check · Kweli Afya desk";
+  const fromReport = params.get("report") || "";
+  let report = null;
+  if (fromReport) {
+    try { report = await api("/v1/desk/reports/" + encodeURIComponent(fromReport)); } catch { /* start blank */ }
+  }
+  const claim = h("textarea", { id: "n-claim", required: true, maxlength: "4000" }, report ? report.text : "");
+  const topic = h("select", { id: "n-topic" }, Object.entries(TOPIC).map(([v, t]) => h("option", { value: v, selected: v === "other" }, t)));
+  const harmHint = h("p", { class: "muted small" });
+  const harm = h("select", { id: "n-harm" }, Object.entries(HARM).map(([v, t]) => h("option", { value: v }, t)));
+  const syncHarm = () => {
+    harm.value = DEFAULT_HARM[topic.value] || "low";
+    harmHint.textContent = HARM_HINT[harm.value];
+  };
+  topic.addEventListener("change", syncHarm);
+  harm.addEventListener("change", () => {
+    harmHint.textContent = HARM_HINT[harm.value];
+  });
+  syncHarm();
+  const err = h("p", { class: "error", role: "alert", hidden: true });
+  const save = h("button", { class: "btn", type: "submit" }, "Start fact-check");
+
+  const form = h("form", { class: "card stackform" },
+    h("h1", {}, "New fact-check"),
+    report ? h("p", { class: "note-box" }, "Starting from report ", h("a", { href: "#/reports/" + encodeURIComponent(report.ref) }, report.ref),
+      ". It will be linked, and its status set to Sent to fact-check.") : null,
+    h("label", { class: "field", for: "n-claim" }, "The claim, as people are sharing it", claim),
+    h("p", { class: "muted small" }, "Write the claim itself, not your verdict. You can tidy the wording from the report."),
+    h("div", { class: "two" },
+      h("label", { class: "field", for: "n-topic" }, "Topic", topic),
+      h("label", { class: "field", for: "n-harm" }, "Possible harm", harm)),
+    harmHint, err,
+    h("div", { class: "btnrow" }, save,
+      h("a", { class: "btn ghost", href: report ? "#/reports/" + encodeURIComponent(report.ref) : "#/factchecks" }, "Cancel")));
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (claim.value.trim().length < 5) { err.textContent = "Write the claim in at least a few words."; err.hidden = false; return; }
+    save.disabled = true; err.hidden = true;
+    try {
+      const fc = await api("/v1/desk/factchecks", { method: "POST", body: {
+        claim: claim.value.trim(), topic: topic.value, harm: harm.value, report_refs: report ? [report.ref] : []
+      } });
+      toast("Fact-check " + fc.ref + " started");
+      location.hash = "#/factchecks/" + encodeURIComponent(fc.ref);
+    } catch (e) {
+      if (e.status !== 401) { err.textContent = e.message; err.hidden = false; }
+      save.disabled = false;
+    }
+  });
+  view.replaceChildren(h("a", { class: "back", href: "#/factchecks" }, "← All fact-checks"), form);
+  claim.focus();
+}
+
+/* ---------- Fact-checks: one ---------- */
+
+async function renderFactCheck(view, ref) {
+  document.title = ref + " · Kweli Afya desk";
+  view.replaceChildren(h("div", { class: "empty" }, "Loading " + ref + "…"));
+  let fc;
+  try {
+    fc = await api("/v1/desk/factchecks/" + encodeURIComponent(ref));
+  } catch (e) {
+    if (e.status !== 401) {
+      view.replaceChildren(h("a", { class: "back", href: "#/factchecks" }, "← All fact-checks"),
+        h("div", { class: "empty" }, h("p", { class: "error" }, e.status === 404 ? "No fact-check with reference " + ref + "." : e.message)));
+    }
+    return;
+  }
+  const path = "/v1/desk/factchecks/" + encodeURIComponent(ref);
+  let dirty = false;
+  const leaveGuard = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+  window.addEventListener("beforeunload", leaveGuard);
+  onLeave(() => window.removeEventListener("beforeunload", leaveGuard));
+
+  async function act(fn, okMsg) {
+    try {
+      const next = await fn();
+      dirty = false;
+      if (okMsg) toast(okMsg);
+      draw(next);
+      return true;
+    } catch (e) {
+      if (e.status !== 401) toast(e.message, true);
+      return false;
+    }
+  }
+
+  draw(fc);
+
+  function draw(fc) {
+    const locked = fc.status === "approved";
+    const head = h("section", { class: "card" },
+      h("div", { class: "pagehead" },
+        h("div", {}, h("p", { class: "muted small" }, fc.ref + " · " + (TOPIC[fc.topic] || fc.topic) + " · " + HARM[fc.harm] + " harm"),
+          h("h1", {}, fc.headline_en || fc.claim)),
+        h("div", {}, verdictPill(fc.verdict), " ", fcStatusPill(fc.status))),
+      h("p", { class: "muted" }, stageText(fc)));
+
+    view.replaceChildren(
+      h("a", { class: "back", href: "#/factchecks" }, "← All fact-checks"),
+      h("div", { class: "detail" },
+        h("div", { class: "main" }, head, locked ? approvedView(fc) : editor(fc), reviewCard(fc)),
+        h("aside", { class: "side" }, linksCard(fc), historyCard(fc))));
+  }
+
+  function stageText(fc) {
+    if (fc.status === "draft") return "Draft. Write the verdict and explanation, then send it to an editor for approval. At least one source is needed.";
+    if (fc.status === "in_review") return "Waiting for an editor to approve it. Anyone can still edit it until then.";
+    return "Approved " + fullDate(fc.approved_at) + " by " + fc.approved_by.map((a) => a.by).join(" and ") + ". Changes are made as dated corrections.";
+  }
+
+  function editor(fc) {
+    const claim = h("textarea", { id: "f-claim", maxlength: "4000" }, fc.claim);
+    const topic = h("select", { id: "f-topic" }, Object.entries(TOPIC).map(([v, t]) => h("option", { value: v, selected: fc.topic === v }, t)));
+    const harm = h("select", { id: "f-harm" }, Object.entries(HARM).map(([v, t]) => h("option", { value: v, selected: fc.harm === v }, t)));
+    const verdicts = h("div", { class: "vchoice", role: "radiogroup", "aria-labelledby": "f-vlab" },
+      Object.entries(VERDICT).map(([v, t]) => h("label", {},
+        h("input", { type: "radio", name: "f-verdict", value: v, checked: fc.verdict === v }), pill("v-" + v, t))));
+    const hEn = h("input", { type: "text", id: "f-hen", maxlength: "300", value: fc.headline_en || "", placeholder: "e.g. No, the malaria vaccine does not cause infertility" });
+    const hSw = h("input", { type: "text", id: "f-hsw", maxlength: "300", value: fc.headline_sw || "" });
+    const eEn = h("textarea", { id: "f-een", maxlength: "8000", rows: "6", placeholder: "What we found, in plain language, and why." }, fc.explanation_en || "");
+    const eSw = h("textarea", { id: "f-esw", maxlength: "8000", rows: "6" }, fc.explanation_sw || "");
+    const sourceRows = h("div", { class: "sources" });
+    const addSource = (s = { title: "", url: "" }) => {
+      const title = h("input", { type: "text", value: s.title, placeholder: "Source, e.g. Ministry of Health circular, 3 Dec 2026", "aria-label": "Source title" });
+      const url = h("input", { type: "url", value: s.url, placeholder: "https://…", "aria-label": "Source link" });
+      const row = h("div", { class: "srcrow" }, title, url,
+        h("button", { type: "button", class: "btn ghost small", "aria-label": "Remove source", onclick: () => { row.remove(); dirty = true; } }, "Remove"));
+      sourceRows.append(row);
+    };
+    (fc.sources.length ? fc.sources : [{ title: "", url: "" }]).forEach(addSource);
+    const exName = h("input", { type: "text", id: "f-exname", maxlength: "200", value: fc.expert_name || "",
+      placeholder: "e.g. Dr. A. Mwangi, paediatrician, Kisumu County Referral Hospital" });
+    const exNote = h("textarea", { id: "f-exnote", maxlength: "4000", rows: "3",
+      placeholder: "What they told you, and when" }, fc.expert_note || "");
+    const expert = h("details", { class: "expert", open: !!(fc.expert_name || fc.expert_note) },
+      h("summary", {}, "Health expert consulted (optional)"),
+      h("p", { class: "muted small" }, "If you asked a doctor, nurse, pharmacist or other health expert, note who and what they said. Recommended for high-harm claims."),
+      h("label", { class: "field", for: "f-exname" }, "Name and role", exName),
+      h("label", { class: "field", for: "f-exnote" }, "What they said", exNote));
+
+    const err = h("p", { class: "error", role: "alert", hidden: true });
+    const save = h("button", { class: "btn", type: "submit" }, "Save");
+    const send = fc.status === "draft"
+      ? h("button", { class: "btn ghost", type: "button" }, "Send for approval")
+      : null;
+    const form = h("form", { class: "card stackform", oninput: () => { dirty = true; } },
+      h("h2", {}, "Verdict and explanation"),
+      fc.status === "in_review" && fc.approvals ? h("p", { class: "note-box" }, "Saving changes now clears the approval, so the editor approves the final text.") : null,
+      h("label", { class: "field", for: "f-claim" }, "The claim", claim),
+      h("div", { class: "two" },
+        h("label", { class: "field", for: "f-topic" }, "Topic", topic),
+        h("label", { class: "field", for: "f-harm" }, "Possible harm", harm)),
+      h("div", { class: "field" }, h("span", { id: "f-vlab" }, "Verdict"), verdicts),
+      h("div", { class: "two" },
+        h("label", { class: "field", for: "f-hen" }, "Headline (English)", hEn),
+        h("label", { class: "field", for: "f-hsw" }, "Headline (Kiswahili, optional)", hSw)),
+      h("label", { class: "field", for: "f-een" }, "What we found (English)", eEn),
+      h("label", { class: "field", for: "f-esw" }, "What we found (Kiswahili, optional)", eSw),
+      h("div", { class: "field" }, h("span", {}, "Sources (at least one)"), sourceRows,
+        h("button", { type: "button", class: "btn ghost small addsrc", onclick: () => addSource() }, "Add a source")),
+      expert,
+      err,
+      h("div", { class: "btnrow" }, save, send));
+
+    const body = () => ({
+      claim: claim.value.trim(), topic: topic.value, harm: harm.value,
+      verdict: (form.querySelector("input[name=f-verdict]:checked") || {}).value || "",
+      headline_en: hEn.value.trim(), headline_sw: hSw.value.trim(),
+      explanation_en: eEn.value.trim(), explanation_sw: eSw.value.trim(),
+      sources: [...sourceRows.querySelectorAll(".srcrow")]
+        .map((r) => ({ title: r.children[0].value.trim(), url: r.children[1].value.trim() }))
+        .filter((s) => s.title || s.url)
+        .map((s) => ({ title: s.title || s.url, url: s.url })),
+      expert_name: exName.value.trim(), expert_note: exNote.value.trim()
+    });
+    const saveNow = async () => {
+      err.hidden = true;
+      if (claim.value.trim().length < 5) { err.textContent = "The claim can't be empty."; err.hidden = false; return false; }
+      return act(() => api(path, { method: "PATCH", body: body() }), "Saved");
+    };
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      save.disabled = true;
+      if (!(await saveNow())) save.disabled = false;
+    });
+    if (send) {
+      send.addEventListener("click", async () => {
+        send.disabled = true;
+        try {
+          await api(path, { method: "PATCH", body: body() });
+          dirty = false;
+          const next = await api(path + "/submit", { method: "POST" });
+          toast("Sent for approval");
+          draw(next);
+        } catch (e) {
+          if (e.status !== 401) { err.textContent = e.message; err.hidden = false; }
+          send.disabled = false;
+        }
+      });
+    }
+    return form;
+  }
+
+  function approvedView(fc) {
+    return h("section", { class: "card stackform" },
+      h("h2", {}, "Verdict and explanation"),
+      h("div", {}, verdictPill(fc.verdict)),
+      h("h3", {}, fc.headline_en),
+      fc.headline_sw ? h("p", { class: "muted" }, "Kiswahili: ", fc.headline_sw) : null,
+      h("p", { class: "reporttext" }, fc.explanation_en),
+      fc.explanation_sw ? h("details", {}, h("summary", {}, "Kiswahili explanation"), h("p", { class: "reporttext" }, fc.explanation_sw)) : null,
+      h("div", {}, h("h3", {}, "The claim"), h("p", { class: "muted" }, fc.claim)),
+      fc.sources.length ? h("div", {}, h("h3", {}, "Sources"), h("ul", { class: "srclist" }, fc.sources.map((s) =>
+        h("li", {}, s.url ? h("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.title)))) : null,
+      fc.expert_name || fc.expert_note ? h("div", {}, h("h3", {}, "Health expert consulted"),
+        fc.expert_name ? h("p", {}, h("b", {}, fc.expert_name)) : null,
+        fc.expert_note ? h("p", { class: "reporttext" }, fc.expert_note) : null) : null,
+      fc.corrections.length ? h("div", {}, h("h3", {}, "Corrections"), h("ul", { class: "notes" }, fc.corrections.map((c) =>
+        h("li", {}, h("div", { class: "meta" }, c.by + " · " + fullDate(c.at) +
+          (c.verdict_to ? ` · verdict changed from ${VERDICT[c.verdict_from] || c.verdict_from} to ${VERDICT[c.verdict_to] || c.verdict_to}` : "")),
+        h("div", { class: "body" }, c.note))))) : null);
+  }
+
+  function reviewCard(fc) {
+    const me = session.me;
+    if (fc.status === "in_review" && me.is_editor) {
+      const note = h("textarea", { id: "r-note", placeholder: "What needs to change? Required to send it back.", maxlength: "4000" });
+      const approve = h("button", { class: "btn", type: "button", disabled: !fc.can_approve },
+        "Approve fact-check");
+      approve.addEventListener("click", () => { approve.disabled = true; act(() => api(path + "/approve", { method: "POST" }), "Approval recorded"); });
+      const back = h("button", { class: "btn ghost", type: "button" }, "Send back to the desk");
+      back.addEventListener("click", () => {
+        if (!note.value.trim()) { toast("Say what needs to change first", true); note.focus(); return; }
+        act(() => api(path + "/send-back", { method: "POST", body: { note: note.value.trim() } }), "Sent back to the desk");
+      });
+      const why = fc.can_approve ? null : h("p", { class: "muted small" },
+        fc.created_by === me.label ? "You started this fact-check, so another editor must approve it."
+          : "");
+      return h("section", { class: "card stackform review" },
+        h("h2", {}, "Editor approval"),
+        h("p", { class: "muted small" }, "Check the verdict, headline, explanation and sources above. Your approval is recorded with your name, and the fact-check is then locked."),
+        why,
+        h("div", { class: "btnrow" }, approve),
+        h("label", { class: "field", for: "r-note" }, "Or send it back with a note", note),
+        h("div", { class: "btnrow" }, back));
+    }
+    if (fc.status === "approved" && me.is_editor) {
+      const note = h("textarea", { id: "c-note", placeholder: "What changed, and why", maxlength: "4000" });
+      const verdict = h("select", { id: "c-verdict" }, h("option", { value: "" }, "Keep the current verdict"),
+        Object.entries(VERDICT).filter(([v]) => v !== fc.verdict).map(([v, t]) => h("option", { value: v }, "Change to " + t)));
+      const add = h("button", { class: "btn", type: "button" }, "Add correction");
+      add.addEventListener("click", () => {
+        if (note.value.trim().length < 5) { toast("Describe the correction first", true); note.focus(); return; }
+        add.disabled = true;
+        act(() => api(path + "/corrections", { method: "POST", body: { note: note.value.trim(), verdict: verdict.value || null } }), "Correction added")
+          .then((ok) => { if (!ok) add.disabled = false; });
+      });
+      return h("section", { class: "card stackform" }, h("h2", {}, "Add a correction"),
+        h("p", { class: "muted small" }, "Corrections are dated and kept, so the newsroom can see what changed."),
+        h("label", { class: "field", for: "c-note" }, "Correction", note),
+        h("label", { class: "field", for: "c-verdict" }, "Verdict", verdict),
+        h("div", { class: "btnrow" }, add));
+    }
+    if (fc.status === "in_review") {
+      return h("section", { class: "card" }, h("h2", {}, "Editor approval"),
+        h("p", { class: "muted" }, "Waiting for " + (me.editors.length ? "an editor (" + me.editors.join(", ") + ")" : "an editor") + "."));
+    }
+    return null;
+  }
+
+  function linksCard(fc) {
+    const input = h("input", { type: "text", placeholder: "Report reference, e.g. KA-261214-JBTR", "aria-label": "Report reference to link" });
+    const add = h("button", { class: "btn small", type: "submit" }, "Link");
+    const form = h("form", { class: "linkform" }, input, add);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const r = input.value.trim();
+      if (!r) return;
+      act(() => api(path + "/links", { method: "POST", body: { report_ref: r } }), "Report linked");
+    });
+    return h("section", { class: "card" },
+      h("h2", {}, "Reports of this claim (" + fc.reports + ")"),
+      fc.linked_reports.length
+        ? h("ul", { class: "minilist" }, fc.linked_reports.map((r) => h("li", {},
+          h("div", {}, h("a", { href: "#/reports/" + encodeURIComponent(r.ref) }, r.ref),
+            h("div", { class: "muted small" }, r.county + " · " + ago(r.created_at))),
+          h("button", { class: "btn ghost small", type: "button", "aria-label": "Unlink " + r.ref,
+            onclick: () => act(() => api(path + "/links/" + encodeURIComponent(r.ref), { method: "DELETE" }), "Report unlinked") }, "Unlink"))))
+        : h("p", { class: "muted" }, "No reports linked yet."),
+      h("p", { class: "muted small" }, "Link other reports of the same claim, so you can see how widely it's spreading."),
+      form);
+  }
+
+  function historyCard(fc) {
+    return h("section", { class: "card" }, h("h2", {}, "History"),
+      h("ul", { class: "notes" }, fc.history.map((e) => h("li", {},
+        h("div", { class: "meta" }, fullDate(e.at)),
+        h("div", { class: "body" }, e.actor + " " + (HISTORY[e.action] || e.action) +
+          (e.details.report ? " " + e.details.report : "") +
+          (e.details.note ? ": “" + e.details.note + "”" : "") +
+          (e.details.approvals_cleared ? " (approval cleared)" : ""))))));
+  }
 }
 
 /* ---------- County map ---------- */

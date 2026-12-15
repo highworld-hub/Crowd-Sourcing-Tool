@@ -11,7 +11,7 @@ from .. import audit
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import hamming
-from ..models import Attachment, County, DeskNote, Report
+from ..models import Attachment, County, DeskNote, FactCheck, FactCheckReport, Report
 from ..reference import COUNTY_CODE_BY_NAME, KINDS, STATUSES
 from ..schemas import (
     AttachmentOut,
@@ -67,7 +67,12 @@ def _get_report(db: Session, ref: str) -> Report:
 
 @router.get("/me", response_model=DeskMe, summary="Who is signed in, and the desk team")
 def me(user: DeskUser = Depends(require_desk_user), settings: Settings = Depends(get_settings)):
-    return DeskMe(label=user.label, team=_team(settings))
+    return DeskMe(
+        label=user.label,
+        team=_team(settings),
+        is_editor=user.label in settings.desk_editors,
+        editors=sorted(settings.desk_editors),
+    )
 
 
 @router.get("/reports", response_model=list[ReportSummary], summary="List reports, newest first")
@@ -171,6 +176,21 @@ def get_report(
         attachments=attachments,
         notes=[NoteOut(author=n.author, body=n.body, created_at=n.created_at) for n in r.notes],
         updated_at=r.updated_at,
+        fact_checks=[
+            {
+                "ref": f.ref,
+                "status": f.status,
+                "verdict": f.verdict,
+                "headline_en": f.headline_en,
+                "claim": f.claim,
+            }
+            for f in db.scalars(
+                select(FactCheck)
+                .join(FactCheckReport, FactCheckReport.fact_check_id == FactCheck.id)
+                .where(FactCheckReport.report_id == r.id)
+                .order_by(FactCheck.created_at.desc())
+            )
+        ],
     )
 
 

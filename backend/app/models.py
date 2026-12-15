@@ -108,6 +108,67 @@ class DeskNote(Base):
     report: Mapped[Report] = relationship(back_populates="notes")
 
 
+class FactCheck(Base):
+    """An internal fact-check of a claim. Written by the desk, approved by an editor.
+
+    draft -> in_review -> approved. Changing the content while in review clears the approval,
+    so the editor always approves the final text. Once approved, changes are made as corrections.
+    """
+
+    __tablename__ = "fact_checks"
+    __table_args__ = (
+        CheckConstraint("status in ('draft','in_review','approved')", name="ck_fact_checks_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ref: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    claim: Mapped[str] = mapped_column(Text)  # the claim as people are sharing it
+    topic: Mapped[str] = mapped_column(String(20), index=True)
+    harm: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(12), default="draft", index=True)
+    verdict: Mapped[str | None] = mapped_column(String(12), index=True)
+    headline_en: Mapped[str | None] = mapped_column(String(300))
+    headline_sw: Mapped[str | None] = mapped_column(String(300))
+    explanation_en: Mapped[str | None] = mapped_column(Text)
+    explanation_sw: Mapped[str | None] = mapped_column(Text)
+    # [{"title": ..., "url": ...}]
+    sources: Mapped[list] = mapped_column(JSONB, default=list)
+    # Optional: a health expert the desk consulted, and what they said.
+    expert_name: Mapped[str | None] = mapped_column(String(200))
+    expert_note: Mapped[str | None] = mapped_column(Text)
+    # [{"by": label, "at": iso time}]
+    approvals: Mapped[list] = mapped_column(JSONB, default=list)
+    # [{"by": label, "at": iso time, "note": ..., "verdict_from": ..., "verdict_to": ...}]
+    corrections: Mapped[list] = mapped_column(JSONB, default=list)
+    created_by: Mapped[str] = mapped_column(String(80))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    reports: Mapped[list[Report]] = relationship(
+        secondary="fact_check_reports", order_by="Report.created_at.desc()", viewonly=True
+    )
+
+
+class FactCheckReport(Base):
+    """Links reports of the same claim to one fact-check."""
+
+    __tablename__ = "fact_check_reports"
+
+    fact_check_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("fact_checks.id", ondelete="CASCADE"), primary_key=True
+    )
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    linked_by: Mapped[str] = mapped_column(String(80))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AuditEvent(Base):
     """Append-only record of who did what. Rows are never updated or deleted by the application."""
 
