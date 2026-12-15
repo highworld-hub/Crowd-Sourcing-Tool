@@ -7,10 +7,11 @@ The desk app is the private website the Willow Health Media team uses to work on
 | Screen | What you can do |
 |---|---|
 | **Sign in** | Enter your personal desk access code. You stay signed in until you close the browser tab. |
+| **Alerts** | Possible outbreaks: incident reports of the same kind from one county within 72 hours, grouped automatically and rated low, medium or high. Record when the county health team was told, and close the alert when it's dealt with. The tab shows how many are active (red if any are high). |
 | **Reports** | See new reports first. Filter by status, type, county or who they're assigned to, and search by reference, place or words in the report. The list refreshes every minute. |
 | **One report** | Read the full report, see the photos, and spot pictures already sent with other reports. Show the reporter's contact details (logged), change the status, assign it, and add desk notes. |
 | **Fact-checks** | The internal fact-check library. Start a fact-check from a claim report (or from scratch), link other reports of the same claim, write the verdict, headline, explanation and sources, and send it to an editor for approval. |
-| **County map** | Kenya's 47 counties shaded by incident reports in the last 72 hours or claim reports in the last 30 days. Click a county to jump to its reports. |
+| **County map** | Kenya's 47 counties shaded by incident reports in the last 72 hours or claim reports in the last 30 days. Counties with an active alert are outlined (red high, amber medium, dashed blue low). Click a county to jump to its reports and alerts. |
 
 Everything a desk user opens or changes is written to the audit log with their name: viewing a report, a photo or contact details, status changes, assignments and notes.
 
@@ -25,6 +26,32 @@ Everything a desk user opens or changes is written to the audit log with their n
 | False alarm | Checked and not true |
 | Sent to fact-check | A claim that is being fact-checked (linked to a fact-check) |
 | Rejected | Spam, abuse or not a health report |
+
+## Outbreak alerts
+
+Alerts are internal warnings for the desk. They are not published, and an alert is not proof of an outbreak: the reports in it still need checking.
+
+**How reports are grouped.** When an incident report arrives, it joins its county's active alert of the same kind if that alert had a report in the last 72 hours. Otherwise, if another report of the same kind came from that county in the last 72 hours, the two start a new alert. A single report of unexplained deaths starts an alert on its own.
+
+The kinds are: illness in people (including reports of deaths), animal illness, unsafe water or food, health service problems, and other events.
+
+**Rating.** Reports marked *False alarm* or *Rejected* don't count.
+
+| Rating | Rule |
+|---|---|
+| **High** | 4 or more reports, or 2 or more reports of deaths |
+| **Medium** | 3 reports, 2 reports of sick animals, any report of deaths, or any report the desk confirmed |
+| **Low** | 2 reports |
+
+The rating updates by itself as reports arrive and as the desk changes their status. If email is set up (`KWELI_SMTP_*` and `KWELI_NOTIFY_EMAIL`), the desk gets an email when an alert starts or its rating goes up. The email has no contact details.
+
+**What to do with an alert**
+1. Open each report and check it: call the reporter, look at the photos. Mark each one *Confirmed* or *False alarm*.
+2. Tell the county health team when it's warranted, usually the county disease surveillance coordinator. For high alerts, or any report of deaths, do this as soon as you've done a first check. Then use **Record that we told them** to note who you told, how and what they said.
+3. If a report was grouped by mistake, **Remove** it. If one was missed, add it by reference.
+4. **Close** the alert when it's dealt with, with the reason. Later reports from the county then start a new alert. A closed alert can be reopened.
+
+Every step is in the alert's **History**. Only reports sent to the Kweli Afya API are grouped; reports that go to the Google Sheet are not.
 
 ## Fact-checks
 
@@ -100,6 +127,5 @@ The API only accepts requests from addresses listed in `KWELI_ALLOWED_ORIGINS`, 
 ## Next versions
 
 - Story leads: turn reports into briefs for the newsroom
-- Outbreak alerts: a warning when one county gets many similar reports
 - Single sign-on and two-factor sign-in
 - Deploying the desk app to the server alongside the API

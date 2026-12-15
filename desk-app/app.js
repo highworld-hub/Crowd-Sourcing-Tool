@@ -1,7 +1,7 @@
 /*
  * Kweli Afya desk app (first version).
  *
- * Screens: sign in, report inbox, one report, county map.
+ * Screens: sign in, outbreak alerts, report inbox, one report, fact-checks, county map.
  * Talks only to the Kweli Afya API (see config.js). No build step, no libraries.
  *
  * Sign-in is interim: each desk user has a personal access code (created with
@@ -66,6 +66,20 @@ const HISTORY = {
   "fact_check.sent_back": "sent it back to the desk",
   "fact_check.corrected": "added a correction"
 };
+const GROUP = {
+  people: "Illness in people", animals: "Animal illness", water: "Unsafe water or food",
+  facility: "Health service problems", other: "Other events"
+};
+const SEVERITY = { high: "High", medium: "Medium", low: "Low" };
+const ALERT_HISTORY = {
+  "alert.created": "started the alert",
+  "alert.report_added": "added",
+  "alert.report_removed": "removed",
+  "alert.severity_changed": "changed the severity",
+  "alert.county_informed": "recorded that the county team was told",
+  "alert.closed": "closed it",
+  "alert.reopened": "reopened it"
+};
 const COUNTIES = Object.keys(COUNTY_SHAPES).sort();
 
 /* ---------- Small helpers ---------- */
@@ -118,6 +132,7 @@ const statusPill = (s) => pill("s-" + s, STATUS[s] || s);
 const kindPill = (k) => pill(k, KIND[k] || k);
 const verdictPill = (v) => (v ? pill("v-" + v, VERDICT[v] || v) : pill("", "No verdict yet"));
 const fcStatusPill = (s) => pill("f-" + s, FC_STATUS[s] || s);
+const severityPill = (s) => pill("a-" + s, (SEVERITY[s] || s) + " alert");
 
 let toastTimer = null;
 function toast(msg, bad = false) {
@@ -215,12 +230,15 @@ async function route() {
   $("#top").hidden = false;
   $("#who-label").textContent = session.me.label + (session.me.is_editor ? " (editor)" : "");
 
-  const section = ["map", "factchecks"].includes(parts[0]) ? parts[0] : "reports";
+  const section = ["map", "factchecks", "alerts"].includes(parts[0]) ? parts[0] : "reports";
   document.querySelectorAll("[data-nav]").forEach((a) => {
     a.toggleAttribute("aria-current", a.dataset.nav === section);
     if (a.dataset.nav === section) a.setAttribute("aria-current", "page");
   });
+  updateAlertCount();
 
+  if (parts[0] === "alerts" && parts[1]) return renderAlert(view, decodeURIComponent(parts[1]));
+  if (parts[0] === "alerts") return renderAlerts(view, params);
   if (parts[0] === "reports" && parts[1]) return renderReport(view, decodeURIComponent(parts[1]));
   if (parts[0] === "map") return renderMap(view, params);
   if (parts[0] === "factchecks" && parts[1] === "new") return renderNewFactCheck(view, params);
@@ -392,6 +410,237 @@ async function renderInbox(view, params) {
   onLeave(() => clearInterval(timer));
 }
 
+/* ---------- Outbreak alerts ---------- */
+
+/** Number of active alerts, shown next to the Alerts tab. High alerts make it red. */
+async function updateAlertCount() {
+  const badge = $("#alert-count");
+  try {
+    const [all, high] = await Promise.all([
+      api("/v1/desk/alerts?limit=1", { raw: true }),
+      api("/v1/desk/alerts?limit=1&severity=high", { raw: true })
+    ]);
+    const n = parseInt(all.headers.get("X-Total-Count") || "0", 10);
+    const nHigh = parseInt(high.headers.get("X-Total-Count") || "0", 10);
+    badge.textContent = String(n);
+    badge.hidden = !n;
+    badge.classList.toggle("hot", nHigh > 0);
+    badge.title = n + " active alert" + (n === 1 ? "" : "s") + (nHigh ? ", " + nHigh + " high" : "");
+  } catch { badge.hidden = true; }
+}
+
+function span(a) {
+  const first = new Date(a.first_report_at), last = new Date(a.last_report_at);
+  const hours = Math.max(0, (last - first) / 3600000);
+  const length = hours < 1 ? "within an hour" : hours < 48 ? "over " + Math.round(hours) + " hours" : "over " + Math.round(hours / 24) + " days";
+  return a.reports_total > 1 ? "Reports " + length : "";
+}
+
+function alertTitle(a) {
+  return (GROUP[a.group] || a.group) + " in " + a.county;
+}
+
+function alertFigures(a) {
+  return [
+    a.reports + (a.reports === 1 ? " report" : " reports") + (a.reports_total > a.reports ? " (" + (a.reports_total - a.reports) + " not counted)" : ""),
+    a.deaths ? a.deaths + " of deaths" : "",
+    a.affected ? a.affected + " affected (as reported)" : "",
+    a.confirmed ? a.confirmed + " confirmed" : ""
+  ].filter(Boolean).join(" · ");
+}
+
+async function renderAlerts(view, params) {
+  document.title = "Alerts · Kweli Afya desk";
+  const state = { status: params.get("status") || "active", county: params.get("county") || "" };
+  const go = (changes) => {
+    const q = new URLSearchParams(Object.assign({}, state, changes));
+    for (const [k, v] of [...q]) if (!v || (k === "status" && v === "active")) q.delete(k);
+    location.hash = "#/alerts" + (q.toString() ? "?" + q : "");
+  };
+  const list = h("div", { class: "alerts", "aria-live": "polite" }, h("div", { class: "empty" }, "Loading alerts…"));
+
+  view.replaceChildren(
+    h("div", { class: "pagehead" },
+      h("div", {}, h("h1", {}, "Outbreak alerts"),
+        h("p", { class: "muted small" }, "Incident reports of the same kind from one county within 72 hours are grouped here automatically.")),
+      h("button", { class: "btn ghost small", type: "button", onclick: () => load(true) }, "Refresh")),
+    h("div", { class: "filters" },
+      h("div", { class: "counts", role: "group", "aria-label": "Show alerts" },
+        [["active", "Active"], ["closed", "Closed"], ["all", "All"]].map(([v, t]) =>
+          h("button", { type: "button", class: "chip", "aria-pressed": String(state.status === v), onclick: () => go({ status: v }) }, t))),
+      h("label", { class: "field" }, "County",
+        h("select", { onchange: (e) => go({ county: e.target.value }) },
+          [["", "All counties"], ...COUNTIES.map((c) => [c, c])].map(([v, t]) => h("option", { value: v, selected: state.county === v }, t))))),
+    list,
+    h("details", { class: "card rules" }, h("summary", {}, "How alerts are rated"),
+      h("ul", {},
+        h("li", {}, h("b", {}, "High: "), "4 or more reports, or 2 or more reports of deaths."),
+        h("li", {}, h("b", {}, "Medium: "), "3 reports, 2 reports of sick animals, any report of deaths, or any report the desk confirmed."),
+        h("li", {}, h("b", {}, "Low: "), "2 reports.")),
+      h("p", { class: "muted small" }, "Reports marked false alarm or rejected don't count. A single report of deaths starts an alert on its own. " +
+        "Illness and deaths count as one kind. Alerts stay active until someone closes them.")));
+
+  async function load(manual = false) {
+    const q = new URLSearchParams({ status: state.status, limit: 100 });
+    if (state.county) q.set("county", state.county);
+    try {
+      const rows = await api("/v1/desk/alerts?" + q);
+      list.replaceChildren(...(rows.length ? rows.map(alertCard) : [h("div", { class: "empty" },
+        state.status === "active" ? "No active alerts. When reports start to cluster, they'll show up here." : "No alerts here.")]));
+      if (manual) { toast("Up to date"); updateAlertCount(); }
+    } catch (e) {
+      if (e.status !== 401) list.replaceChildren(h("div", { class: "empty" }, h("p", { class: "error" }, e.message)));
+    }
+  }
+
+  function alertCard(a) {
+    return h("a", { class: "alertcard sev-" + a.severity + (a.status === "closed" ? " closed" : ""), href: "#/alerts/" + encodeURIComponent(a.ref) },
+      h("div", { class: "ahead" },
+        h("div", {}, h("b", {}, alertTitle(a)), h("div", { class: "muted small" }, a.ref + " · started " + ago(a.created_at))),
+        h("div", {}, a.status === "closed" ? pill("", "Closed") : severityPill(a.severity))),
+      h("div", {}, alertFigures(a)),
+      a.places.length ? h("div", { class: "muted small" }, "Places: " + a.places.join(", ")) : null,
+      h("div", { class: "muted small" }, [span(a), "latest " + ago(a.last_report_at)].filter(Boolean).join(" · ")),
+      h("div", { class: "flags" },
+        a.county_informed_at
+          ? pill("informed", "County team told " + ago(a.county_informed_at))
+          : a.status === "active" ? pill("not-informed", "County team not told yet") : null,
+        a.quiet && a.status === "active" ? pill("", "No new reports for 3 days") : null));
+  }
+
+  await load();
+  const timer = setInterval(() => { if (document.visibilityState === "visible") load(); }, CFG.refreshSeconds * 1000);
+  onLeave(() => clearInterval(timer));
+}
+
+async function renderAlert(view, ref) {
+  document.title = ref + " · Kweli Afya desk";
+  const path = "/v1/desk/alerts/" + encodeURIComponent(ref);
+  view.replaceChildren(h("div", { class: "empty" }, "Loading " + ref + "…"));
+  let a;
+  try {
+    a = await api(path);
+  } catch (e) {
+    if (e.status !== 401) {
+      view.replaceChildren(h("a", { class: "back", href: "#/alerts" }, "← All alerts"),
+        h("div", { class: "empty" }, h("p", { class: "error" }, e.status === 404 ? "No alert with reference " + ref + "." : e.message)));
+    }
+    return;
+  }
+  draw(a);
+
+  async function act(fn, done) {
+    try {
+      draw(await fn());
+      toast(done);
+      updateAlertCount();
+      return true;
+    } catch (e) {
+      if (e.status !== 401) toast(e.message, true);
+      return false;
+    }
+  }
+
+  function draw(a) {
+    const fact = (label, value) => value ? h("div", {}, h("dt", {}, label), h("dd", {}, value)) : null;
+    const main = h("div", { class: "main" },
+      h("section", { class: "card sevcard sev-" + a.severity },
+        h("div", { class: "pagehead" },
+          h("div", {}, h("h1", {}, alertTitle(a)), h("div", { class: "muted small" }, a.ref)),
+          h("div", {}, a.status === "closed" ? pill("", "Closed") : severityPill(a.severity))),
+        h("p", { class: "big" }, alertFigures(a)),
+        h("dl", { class: "facts" },
+          fact("First report", fullDate(a.first_report_at)),
+          fact("Latest report", fullDate(a.last_report_at) + (a.quiet && a.status === "active" ? " (no new reports for 3 days)" : "")),
+          fact("Places", a.places.join(", ")),
+          fact("Alert started", fullDate(a.created_at))),
+        h("p", { class: "muted small" }, "These are reports from the public. Check them before treating this as an outbreak.")),
+      reportsCard(a));
+    view.replaceChildren(
+      h("a", { class: "back", href: "#/alerts" }, "← All alerts"),
+      h("div", { class: "detail" }, main, h("aside", { class: "side" }, countyCard(a), closeCard(a), historyCard(a))));
+  }
+
+  function reportsCard(a) {
+    const input = h("input", { type: "text", placeholder: "Report reference, e.g. IN-261214-ZYVU", "aria-label": "Report reference to add" });
+    const form = h("form", { class: "linkform" }, input, h("button", { class: "btn small", type: "submit" }, "Add"));
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const r = input.value.trim();
+      if (r) act(() => api(path + "/reports", { method: "POST", body: { report_ref: r } }), "Report added");
+    });
+    return h("section", { class: "card" },
+      h("h2", {}, "Reports in this alert"),
+      h("p", { class: "muted small" }, "Open each report to check it. Marking a report confirmed or a false alarm updates the alert's rating."),
+      a.linked_reports.length
+        ? h("div", { class: "list" }, a.linked_reports.map((r) => h("div", { class: "row k-incident" },
+          h("div", {}, h("a", { class: "ref", href: "#/reports/" + encodeURIComponent(r.ref) }, r.ref),
+            h("div", { class: "when", title: fullDate(r.created_at) }, ago(r.created_at))),
+          h("div", { class: "what" },
+            h("div", { class: "where" }, [r.place, CATEGORY[r.category] || r.category, r.affected ? r.affected + " affected" : ""].filter(Boolean).join(" · ")),
+            h("div", { class: "text" }, r.text_preview)),
+          h("div", { class: "side" }, h("div", {}, statusPill(r.status)),
+            h("button", { class: "btn ghost small", type: "button", "aria-label": "Remove " + r.ref + " from this alert",
+              onclick: () => { if (confirm("Remove " + r.ref + " from this alert? Do this only if it was grouped by mistake.")) act(() => api(path + "/reports/" + encodeURIComponent(r.ref), { method: "DELETE" }), "Report removed"); } },
+            "Remove")))))
+        : h("p", { class: "muted" }, "No reports in this alert."),
+      h("details", {}, h("summary", {}, "Add a report the grouping missed"),
+        h("p", { class: "muted small" }, "Any incident report from " + a.county + " that isn't in another alert."), form));
+  }
+
+  function countyCard(a) {
+    const note = h("textarea", { id: "inf-note", maxlength: "2000", placeholder: "Who you told, how, and what they said. E.g. Called the county disease surveillance coordinator; they're sending a team." });
+    const save = h("button", { class: "btn", type: "button" }, a.county_informed_at ? "Record another contact" : "Record that we told them");
+    save.addEventListener("click", () => {
+      if (!note.value.trim()) { toast("Write who you told and how", true); note.focus(); return; }
+      save.disabled = true;
+      act(() => api(path + "/informed", { method: "POST", body: { note: note.value.trim() } }), "Recorded")
+        .then((ok) => { if (!ok) save.disabled = false; });
+    });
+    return h("section", { class: "card stackform" }, h("h2", {}, a.county + " county health team"),
+      a.county_informed_at
+        ? h("div", { class: "note-box good" }, h("b", {}, "Told " + fullDate(a.county_informed_at) + " by " + a.county_informed_by),
+          a.county_informed_note ? h("div", {}, a.county_informed_note) : null)
+        : h("p", { class: "note-box" }, "Not told yet. For high alerts, or any report of deaths, contact the county disease surveillance coordinator as soon as you've done a first check."),
+      h("label", { class: "field", for: "inf-note" }, a.county_informed_at ? "Add a later contact" : "Record the contact", note),
+      h("div", { class: "btnrow" }, save));
+  }
+
+  function closeCard(a) {
+    if (a.status === "closed") {
+      const reopen = h("button", { class: "btn ghost", type: "button",
+        onclick: () => act(() => api(path + "/reopen", { method: "POST" }), "Alert reopened") }, "Reopen");
+      return h("section", { class: "card" }, h("h2", {}, "Closed"),
+        h("p", {}, "Closed " + fullDate(a.closed_at) + " by " + a.closed_by + (a.close_note ? ": " : ""), a.close_note || ""),
+        h("p", { class: "muted small" }, "New reports from this county start a new alert."),
+        h("div", { class: "btnrow" }, reopen));
+    }
+    const note = h("textarea", { id: "close-note", maxlength: "2000", placeholder: "Why: e.g. county team investigated, false alarm, outbreak over" });
+    const btn = h("button", { class: "btn ghost", type: "button" }, "Close alert");
+    btn.addEventListener("click", () => {
+      if (!note.value.trim()) { toast("Say why you're closing it", true); note.focus(); return; }
+      btn.disabled = true;
+      act(() => api(path + "/close", { method: "POST", body: { note: note.value.trim() } }), "Alert closed")
+        .then((ok) => { if (!ok) btn.disabled = false; });
+    });
+    return h("section", { class: "card stackform" }, h("h2", {}, "Close this alert"),
+      h("p", { class: "muted small" }, "When it's been dealt with, or the reports turned out to be unrelated."),
+      h("label", { class: "field", for: "close-note" }, "Reason", note),
+      h("div", { class: "btnrow" }, btn));
+  }
+
+  function historyCard(a) {
+    return h("section", { class: "card" }, h("h2", {}, "History"),
+      h("ul", { class: "notes" }, a.history.map((e) => h("li", {},
+        h("div", { class: "meta" }, fullDate(e.at)),
+        h("div", { class: "body" }, (e.actor === "system" ? "Automatic grouping " : e.actor + " ") + (ALERT_HISTORY[e.action] || e.action) +
+          (e.details.report ? " " + e.details.report : "") +
+          (e.details.old && e.details.new ? " from " + e.details.old + " to " + e.details.new : "") +
+          (e.action === "alert.created" && e.details.severity ? " (" + e.details.severity + ")" : "") +
+          (e.details.note ? ": “" + e.details.note + "”" : ""))))));
+  }
+}
+
 /* ---------- One report ---------- */
 
 async function renderReport(view, ref) {
@@ -442,7 +691,16 @@ async function renderReport(view, ref) {
 
     view.replaceChildren(
       h("a", { class: "back", href: "#/reports" }, "← All reports"),
-      h("div", { class: "detail" }, main, h("aside", { class: "side" }, workCard(r), factCheckCard(r), contactCard(r), notesCard(r))));
+      h("div", { class: "detail" }, main, h("aside", { class: "side" }, alertCard(r), workCard(r), factCheckCard(r), contactCard(r), notesCard(r))));
+  }
+
+  function alertCard(r) {
+    if (!r.alert) return null;
+    const a = r.alert;
+    return h("a", { class: "card alertlink sev-" + a.severity, href: "#/alerts/" + encodeURIComponent(a.ref) },
+      h("div", {}, h("b", {}, "Part of alert " + a.ref),
+        h("div", { class: "muted small" }, (GROUP[a.group] || a.group) + " in " + r.county + (a.status === "closed" ? " · closed" : ""))),
+      a.status === "closed" ? pill("", "Closed") : severityPill(a.severity));
   }
 
   function factCheckCard(r) {
@@ -1034,6 +1292,11 @@ async function renderMap(view, params) {
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(name); } } },
       svg("title", {}, `${name}: ${n}`));
     }),
+    // Counties with an active alert are outlined in the colour of their most serious alert.
+    // A white halo underneath keeps the outline visible on any shading.
+    rows.filter((r) => r.alert_severity && COUNTY_SHAPES[r.county]).flatMap((r) => [
+      svg("path", { class: "alerthalo", d: COUNTY_SHAPES[r.county].d }),
+      svg("path", { class: "alertline sev-" + r.alert_severity, d: COUNTY_SHAPES[r.county].d })]),
     selPath,
     top3.map((name) => svg("text", { x: COUNTY_SHAPES[name].cx, y: COUNTY_SHAPES[name].cy + 3, "text-anchor": "middle" }, name)));
 
@@ -1068,6 +1331,10 @@ async function renderMap(view, params) {
       h("div", { class: "stat" },
         h("div", {}, h("b", {}, String(c.incidents_72h)), h("span", {}, "incident reports, 72 hours")),
         h("div", {}, h("b", {}, String(c.claims_30d)), h("span", {}, "claim reports, 30 days"))),
+      c.active_alerts
+        ? h("a", { class: "card alertlink sev-" + c.alert_severity, href: "#/alerts?county=" + encodeURIComponent(c.county) },
+          h("b", {}, c.active_alerts + (c.active_alerts === 1 ? " active alert" : " active alerts")), severityPill(c.alert_severity))
+        : null,
       h("a", { class: "btn", href: inboxHash([["county", c.county]]) }, "See reports from " + c.county),
       h("a", { class: "btn ghost", href: inboxHash([["county", c.county], ["status", "new"]]) }, "Only new ones")));
   }
@@ -1080,6 +1347,10 @@ async function renderMap(view, params) {
         h("a", { class: "chip", href: "#/map?layer=claims" + (selected ? "&county=" + encodeURIComponent(selected) : ""), "aria-pressed": String(layer === "claims") }, "Claims, 30 days"))),
     h("div", { class: "mapwrap" },
       h("section", { class: "card map" }, map, h("div", { class: "legend" }, ...legendBins),
+        rows.some((r) => r.alert_severity)
+          ? h("div", { class: "legend" }, h("span", {}, "Active alert:"),
+            ["high", "medium", "low"].map((s) => h("span", {}, h("i", { class: "ring sev-" + s }), SEVERITY[s])))
+          : null,
         h("p", { class: "muted small" }, "County boundaries: geoBoundaries (public domain), from RCMRD data.")),
       panel));
   choose(selected);

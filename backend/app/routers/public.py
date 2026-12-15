@@ -13,12 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import audit
+from .. import alerts, audit
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import CleanPhoto, PhotoError, clean_photo
 from ..models import Attachment, Report
-from ..notify import notify_incident
+from ..notify import notify_alert, notify_incident
 from ..ratelimit import RateLimiter, get_rate_limiter
 from ..reference import COUNTY_CODE_BY_NAME
 from ..refs import make_ref
@@ -79,7 +79,9 @@ async def create_report(
             return _error(422, "photo")
         photos.append((clean, p.name[:120] if p.name else None, p.takenAt))
 
-    ref = await run_in_threadpool(_save, db, storage, cipher, report_in, photos, sender)
+    ref, alert_change = await run_in_threadpool(_save, db, storage, cipher, report_in, photos, sender)
+    if alert_change is not None:
+        background.add_task(notify_alert, settings, alert_change)
 
     if report_in.type == "incident":
         background.add_task(
@@ -106,7 +108,7 @@ def _save(
     r: ReportIn,
     photos: list[tuple[CleanPhoto, str | None, datetime | None]],
     sender: str | None,
-) -> str:
+) -> tuple[str, alerts.AlertChange | None]:
     stored: list[str] = []
     for _attempt in range(5):
         ref = make_ref(r.type)
@@ -154,8 +156,9 @@ def _save(
                 db, actor="public", action="report.created", entity_type="report", entity_id=ref,
                 kind=r.type, county=r.county, photos=len(photos),
             )
+            alert_change = alerts.place_report(db, report)
             db.commit()
-            return ref
+            return ref, alert_change
         except IntegrityError:
             db.rollback()
             _cleanup(storage, stored)

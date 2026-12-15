@@ -36,3 +36,16 @@ DEFAULT_HARM = {
     "antibiotics": "medium", "malaria": "medium", "cholera": "medium", "mpox": "medium", "maternal": "medium",
     "zoonotic": "low", "other": "low",
 }
+
+# Outbreak alerts: incident reports of the same kind from one county within a time window are grouped.
+ALERT_WINDOW_HOURS = 72
+# Alert group for each incident category. Reports of deaths count with illness in people.
+ALERT_GROUP_BY_CATEGORY = {
+    "illness": "people", "deaths": "people", "animals": "animals", "water": "water",
+    "facility": "facility", "other": "other",
+}
+ALERT_GROUPS = ("people", "animals", "water", "facility", "other")
+ALERT_STATUSES = ("active", "closed")
+ALERT_SEVERITIES = ("low", "medium", "high")
+# Report statuses that don't count towards an alert's size or severity.
+NOT_COUNTED_STATUSES = ("false_alarm", "rejected")

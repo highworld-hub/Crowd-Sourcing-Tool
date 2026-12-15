@@ -177,6 +177,7 @@ class ReportDetail(ReportSummary):
     notes: list[NoteOut]
     updated_at: datetime
     fact_checks: list["FactCheckLinkOut"] = Field(default_factory=list)
+    alert: "AlertLinkOut | None" = None
 
 
 class ReportUpdate(BaseModel):
@@ -204,6 +205,8 @@ class CountySummary(BaseModel):
     county: str
     incidents_72h: int
     claims_30d: int
+    active_alerts: int = 0
+    alert_severity: str | None = Field(default=None, description="Highest severity of its active alerts")
 
 
 class DeskMe(BaseModel):
@@ -391,6 +394,60 @@ class FactCheckLinkOut(BaseModel):
     verdict: str | None
     headline_en: str | None
     claim: str
+
+
+# ---------- Outbreak alerts ----------
+
+
+class AlertLinkOut(BaseModel):
+    ref: str
+    status: str
+    severity: str
+    group: str
+
+
+class AlertNote(BaseModel):
+    """Who on the county team was told and how, or why the alert is closed."""
+
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _note(cls, v):
+        v = _clean(v) if isinstance(v, str) else v
+        if not v:
+            raise ValueError("Write a short note")
+        return v
+
+
+class AlertSummary(BaseModel):
+    ref: str
+    status: str
+    severity: str
+    group: str
+    county: str
+    reports: int = Field(description="Reports counted: not marked false alarm or rejected")
+    reports_total: int
+    deaths: int = Field(description="Counted reports in the deaths category")
+    affected: int = Field(description="Sum of people affected, as reported")
+    confirmed: int
+    places: list[str]
+    first_report_at: datetime
+    last_report_at: datetime
+    quiet: bool = Field(description="No new report in the last 72 hours")
+    county_informed_at: datetime | None
+    county_informed_by: str | None
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class AlertDetail(AlertSummary):
+    county_informed_note: str | None
+    closed_by: str | None
+    close_note: str | None
+    linked_reports: list[ReportSummary]
+    history: list[HistoryItem]
 
 
 ReportDetail.model_rebuild()
