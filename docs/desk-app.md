@@ -7,6 +7,7 @@ The desk app is the private website the Willow Health Media team uses to work on
 | Screen | What you can do |
 |---|---|
 | **Sign in** | Enter your personal desk access code. You stay signed in until you close the browser tab. |
+| **Dashboard** | Headline numbers, claim reports per day, active alerts, the county map, trending claims and verification progress. A topic filter narrows the claim figures. |
 | **Alerts** | Possible outbreaks: incident reports of the same kind from one county within 72 hours, grouped automatically and rated low, medium or high. Record when the county health team was told, and close the alert when it's dealt with. The tab shows how many are active (red if any are high). |
 | **Reports** | See new reports first. Filter by status, type, county or who they're assigned to, and search by reference, place or words in the report. The list refreshes every minute. |
 | **One report** | Read the full report, see the photos, and spot pictures already sent with other reports. Show the reporter's contact details (logged), change the status, assign it, and add desk notes. |
@@ -80,6 +81,21 @@ KWELI_DESK_EDITORS=["amina","james"]
 ```
 
 Restart the API after changing it (`docker compose up -d api`). Have at least two editors, so each can approve the other's fact-checks.
+
+## Dashboard
+
+| Figure | What it counts |
+|---|---|
+| Active alerts | Alerts not yet closed, by rating |
+| Claim reports, last 7 days | With the change against the 7 days before |
+| Claims awaiting a verdict | Claim reports that are new, being checked or sent to fact-check, and not linked to an approved fact-check |
+| Approved fact-checks | And how many are still in progress |
+| Median days to a verdict | From the first report linked to a fact-check to its approval, across approved fact-checks |
+| Story leads in draft | And how many were sent to the newsroom in the last 30 days |
+
+Below them: claim reports per day for 30 days (hover a day for its count), the five most serious active alerts, the county map, **trending claims** (fact-checks with the most claim reports linked this week, against last week), and **verification progress** (claim reports by stage, verdicts of approved fact-checks, and where people saw the claims).
+
+**Topic filter.** Claim reports get a topic only when they're linked to a fact-check, so with a topic chosen the claim figures count only linked reports. Alerts and the map aren't filtered. Link claim reports to fact-checks to keep these figures accurate.
 
 ## Story leads
 

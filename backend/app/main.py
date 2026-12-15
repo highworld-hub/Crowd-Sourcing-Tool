@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .routers import alerts, desk, factchecks, leads, public
+from .routers import alerts, dashboard, desk, factchecks, leads, public
 
 
 def create_app() -> FastAPI:
@@ -50,6 +50,7 @@ def create_app() -> FastAPI:
     app.include_router(factchecks.router)
     app.include_router(alerts.router)
     app.include_router(leads.router)
+    app.include_router(dashboard.router)
     return app
 
 

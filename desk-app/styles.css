@@ -47,7 +47,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; outline: none
 .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; }
 .brand b { display: block; font: 700 1.05rem/1.1 var(--font-head); color: var(--blue); }
 .brand small { display: block; font-size: .75rem; color: var(--muted); }
-.tabs { display: flex; gap: 4px; flex: 1; }
+.tabs { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+@media (max-width: 1100px) { .tabs a { padding: 8px 10px; } }
 .tabs a { padding: 8px 14px; border-radius: 8px; white-space: nowrap; text-decoration: none; color: var(--muted); font-weight: 700; }
 .tabs a:hover { background: var(--sunk); }
 .tabs a[aria-current="page"] { background: var(--blue); color: #fff; }
@@ -256,14 +257,51 @@ details input[type="search"] { width: 100%; margin-bottom: 8px; }
 .viewer.brief textarea { width: 100%; font: .85rem/1.5 ui-monospace, Consolas, monospace; }
 .viewer.brief button { position: static; }
 
+/* Dashboard */
+:root { --sky-dark: #05748b; --leaf-dark: #1f7a4d; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { display: grid; gap: 2px; align-content: start; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; color: var(--ink); text-decoration: none; }
+a.tile:hover { border-color: var(--sky); }
+.tile b { font-size: 1.9rem; line-height: 1.1; color: var(--blue); }
+.tile span { font-weight: 700; font-size: .9rem; }
+.tile small { color: var(--muted); font-size: .8rem; }
+.tile.hot { border-left: 6px solid var(--sev-high); }
+.tile.hot b { color: var(--sev-high); }
+.dashgrid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+.dashmap { margin-bottom: 16px; }
+.dashmap .mapwrap .side { position: static; }
+.daychart { position: relative; }
+.daychart svg { width: 100%; height: auto; display: block; }
+.daychart .grid { stroke: var(--sunk); stroke-width: 1; }
+.daychart .base { stroke: var(--line); stroke-width: 1; }
+.daychart .axis { font-size: 11.5px; fill: var(--muted); }
+.daychart .col { fill: var(--sky-dark); }
+.daychart .hit { fill: transparent; cursor: default; outline: none; }
+.daychart .hit:hover, .daychart .hit:focus { fill: rgba(16, 39, 66, .06); }
+.charttip { position: absolute; top: 0; transform: translateX(-50%); background: var(--ink); color: #fff; font-size: .8rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+.three-col { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; }
+.three-col h3 { font-size: .85rem; margin: 0 0 8px; color: var(--muted); }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.bars li { display: grid; grid-template-columns: minmax(90px, 40%) 1fr auto; gap: 8px; align-items: center; font-size: .85rem; }
+.bars .bt { background: var(--sunk); border-radius: 4px; height: 10px; overflow: hidden; }
+.bars .bt i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.bars b { min-width: 2ch; text-align: right; }
+table.trend { width: 100%; border-collapse: collapse; font-size: .88rem; }
+table.trend th { text-align: left; color: var(--muted); font-size: .78rem; font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.trend td { padding: 8px; border-bottom: 1px solid var(--sunk); vertical-align: top; }
+table.trend .num { text-align: right; white-space: nowrap; }
+table.trend .up { color: var(--bad); font-size: .75rem; }
+
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 8px; z-index: 30; font-weight: 700; }
 .toast.bad { background: var(--bad); }
 
 @media (max-width: 860px) {
-  .detail, .mapwrap { grid-template-columns: 1fr; }
+  .detail, .mapwrap, .dashgrid { grid-template-columns: 1fr; }
   .side { position: static; }
   .row { grid-template-columns: 1fr; }
   .two, .three, .srcrow { grid-template-columns: 1fr; }
   .row .side { justify-items: start; text-align: left; grid-auto-flow: column; justify-content: start; }
   .who span::before { content: ""; }
+  .tabs { order: 3; flex-basis: 100%; }
+  .who { margin-left: auto; }
 }
