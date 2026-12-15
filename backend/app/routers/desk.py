@@ -1,5 +1,6 @@
 """Verification desk endpoints. Every call needs a desk token; reads of personal data are audited."""
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -186,6 +187,8 @@ def get_report(
                 height=a.height, sha256=a.sha256, dhash=a.dhash, file_date=a.file_date,
                 url=f"/v1/desk/attachments/{a.id}", seen_before=seen[:20],
                 reading=_reading_out(_latest_reading(db, a.id)),
+                metadata=a.meta_summary,
+                has_full_metadata=a.meta_encrypted is not None,
             )
         )
     return ReportDetail(
@@ -281,8 +284,9 @@ def _reading_out(p: PhotoReading | None) -> dict | None:
     return {**p.result, "model": p.model, "read_by": p.created_by, "read_at": p.created_at}
 
 
-def _photo_context(r: Report) -> str:
-    """What Claude is told about the report. Never the reporter's contact details."""
+def _photo_context(r: Report, a: Attachment | None = None) -> str:
+    """What Claude is told about the report. Never contact details or GPS coordinates."""
+    findings = [f["text"] for f in ((a.meta_summary or {}).get("findings") or [])] if a else []
     lines = [
         f"Report {r.ref}, received {r.created_at:%d %b %Y}.",
         f"County: {r.county.name}. Place: {r.place or 'not given'}.",
@@ -291,9 +295,34 @@ def _photo_context(r: Report) -> str:
         "Report text (from a member of the public, unverified):",
         r.text,
         "",
+        *(["What the photo's metadata shows (checked automatically):", *findings, ""] if findings else []),
         "Describe the photo sent with this report.",
     ]
     return "\n".join(lines)
+
+
+@router.get(
+    "/attachments/{attachment_id}/metadata",
+    summary="Everything in the original photo's metadata, GPS included (logged)",
+)
+def photo_metadata(
+    attachment_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    cipher: ContactCipher = Depends(get_cipher),
+):
+    a = db.get(Attachment, attachment_id)
+    if a is None:
+        raise HTTPException(404, "Photo not found")
+    full = cipher.decrypt(a.meta_encrypted)
+    if full is None:
+        raise HTTPException(404, "No metadata was kept for this photo")
+    audit.record(
+        db, actor=user.label, action="attachment.metadata_viewed", entity_type="report",
+        entity_id=a.report.ref, attachment=str(a.id),
+    )
+    db.commit()
+    return {"summary": a.meta_summary, **json.loads(full)}
 
 
 @router.post(
@@ -316,7 +345,7 @@ def read_photo(
     if existing is not None and not again:
         return _reading_out(existing)
     helper = require_claude(claude)
-    reading = helper.read_photo(storage.get(a.storage_key), _photo_context(a.report))
+    reading = helper.read_photo(storage.get(a.storage_key), _photo_context(a.report, a))
     p = PhotoReading(
         attachment_id=a.id, model=helper.model, result=reading.model_dump(), created_by=user.label
     )

@@ -731,7 +731,7 @@ async function renderReport(view, ref) {
         facts),
       h("section", { class: "card" }, h("h2", {}, "What they reported"), h("p", { class: "reporttext" }, r.text)),
       h("section", { class: "card" }, h("h2", {}, "Photos"),
-        h("p", { class: "muted small" }, "Location data and camera details were removed when the photo was received. Photos shown here are logged with your name." +
+        h("p", { class: "muted small" }, "The photos shown carry no location or camera data. What the original held is summarised under each photo; the full details, GPS included, open only on request and are logged. Viewing photos is logged too." +
           (session.me.claude ? " Read with Claude sends the photo and the report text (never contact details) to Anthropic." : "")),
         photos));
 
@@ -796,12 +796,63 @@ async function renderReport(view, ref) {
       .catch(() => { btn.replaceChildren(h("span", { class: "muted small" }, "Photo couldn't load")); });
     return h("div", { class: "photo" }, btn,
       h("span", {}, `${a.width}×${a.height} · ${Math.round(a.size_bytes / 1024)} KB` +
-        (a.file_date ? " · taken " + nairobiTime.format(new Date(a.file_date)) : "")),
+        (a.file_date ? " · file saved " + nairobiTime.format(new Date(a.file_date)) : "")),
       a.seen_before.length
         ? h("div", { class: "seen" }, "Same picture seen in: ",
           a.seen_before.map((ref, i) => [i ? ", " : "", h("a", { href: "#/reports/" + encodeURIComponent(ref) }, ref)]))
         : null,
+      metaBox(a),
       readingBox(a));
+  }
+
+  /** What the original photo's metadata says, and the full metadata (with GPS) behind a logged click. */
+  function metaBox(a) {
+    const m = a.metadata;
+    if (!m) return null;
+    const LEVEL = { good: "✓", warn: "!", info: "i" };
+    const facts = [m.camera && "Camera: " + m.camera, m.taken_at && "Taken: " + fullDate(m.taken_at),
+      m.software && "Software: " + m.software].filter(Boolean);
+    const box = h("div", { class: "meta" },
+      h("b", {}, "Photo metadata"),
+      h("ul", { class: "findings" }, m.findings.map((f) => h("li", { class: "f-" + f.level },
+        h("span", { class: "fi", "aria-hidden": "true" }, LEVEL[f.level] || "i"),
+        h("span", { class: "sr-only" }, f.level === "warn" ? "Check: " : f.level === "good" ? "OK: " : "Note: "), f.text))),
+      facts.length ? h("p", { class: "muted small" }, facts.join(" · ")) : null,
+      m.content_credentials && m.content_credentials.readable
+        ? h("p", { class: "muted small" }, "Content Credentials: made with " + (m.content_credentials.made_with || "unknown") +
+          (m.content_credentials.actions.length ? "; actions: " + m.content_credentials.actions.join(", ") : "") +
+          ". Only the metadata was received, so they can't be matched to the exact image.")
+        : null);
+    if (a.has_full_metadata) {
+      const btn = h("button", { class: "linkbtn", type: "button" }, "Show all metadata" + (m.has_gps ? ", including GPS location" : "") + " (logged)");
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const full = await api("/v1/desk/attachments/" + encodeURIComponent(a.id) + "/metadata");
+          const tags = full.exiftool || {};
+          const lat = tags["Composite:GPSLatitude"], lon = tags["Composite:GPSLongitude"];
+          const rows = Object.entries(tags).sort(([x], [y]) => x.localeCompare(y));
+          btn.replaceWith(h("div", { class: "fullmeta" },
+            typeof lat === "number" && typeof lon === "number"
+              ? h("p", {}, h("b", {}, "GPS: "), lat.toFixed(5) + ", " + lon.toFixed(5) + " ",
+                h("a", { href: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`, target: "_blank", rel: "noopener noreferrer" }, "Open map"),
+                h("span", { class: "muted small" }, " Private: this can point to where the reporter lives."))
+              : null,
+            h("details", {}, h("summary", {}, rows.length + " metadata fields"),
+              h("table", { class: "metatable" }, h("tbody", {}, rows.map(([k, v]) =>
+                h("tr", {}, h("th", {}, k), h("td", {}, typeof v === "object" ? JSON.stringify(v) : String(v))))))),
+            full.content_credentials
+              ? h("details", {}, h("summary", {}, "Content Credentials (raw)"), h("pre", {}, JSON.stringify(full.content_credentials, null, 2)))
+              : null,
+            h("p", { class: "muted small" }, "Your viewing was logged.")));
+        } catch (e) {
+          if (e.status !== 401) toast(e.message, true);
+          btn.disabled = false;
+        }
+      });
+      box.append(btn);
+    }
+    return box;
   }
 
   /** Claude's reading of one photo, or a button to ask for it. */

@@ -33,6 +33,9 @@ class PhotoIn(BaseModel):
     width: int | None = None
     height: int | None = None
     takenAt: datetime | None = None
+    # The original file's metadata sections only (EXIF, GPS, XMP, IPTC, Content Credentials), base64,
+    # without the picture. Read once on arrival; see app/photometa.py.
+    meta: str | None = Field(default=None, max_length=1_100_000)
 
 
 class MetaIn(BaseModel):
@@ -142,6 +145,10 @@ class AttachmentOut(BaseModel):
         default_factory=list, description="Other reports with a near-identical photo"
     )
     reading: "PhotoReadingOut | None" = Field(default=None, description="Claude's latest reading, if any")
+    metadata: dict | None = Field(
+        default=None, description="Findings from the original's metadata. No GPS coordinates."
+    )
+    has_full_metadata: bool = Field(default=False, description="Full metadata (with GPS) can be opened")
 
 
 class PhotoReadingOut(BaseModel):

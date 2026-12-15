@@ -117,6 +117,26 @@ Before sending, check: unverified reports are marked unverified; no disease is n
 
 **Draft with Claude** (when Claude is set up) is the alternative to the template. It reads the ticked reports, including their text and any Claude photo readings, and the approved fact-checks, then fills the empty boxes. It is told to use only that material, mark unverified reports, not name diseases or people, and name roles to contact. It can still make mistakes, so check every line. Contact details are never sent.
 
+## Photo metadata
+
+Phones save hidden details in each photo: camera, date and time, GPS location, editing software, and sometimes Content Credentials (C2PA). The report form copies these details from the original photo, without the picture itself, and sends them with the shrunk photo. The server reads them with ExifTool and the C2PA library when the report arrives.
+
+Under each photo the desk sees plain findings:
+
+- **Location:** whether the GPS point is in the county the reporter named, in another county (and how far), near the border, or outside Kenya.
+- **Date:** taken around the time of the report, or long before it (more than 7 days), or a date after the report (wrong camera clock).
+- **Editing:** edited with an app like Photoshop, Snapseed or PicsArt; changed after it was taken; an editing history.
+- **Content Credentials:** who signed them, what made the picture, and whether they say it was made or changed with generative AI. Only the metadata is received, so the credentials can't be matched to the exact image; treat them as what the file claims.
+- **No camera data:** common for screenshots and photos sent through WhatsApp or social media. Not suspicious by itself; ask the reporter for the original.
+
+**Show all metadata (logged)** opens everything the original held, including the exact GPS point with a map link. Each view is written to the audit log, like viewing contact details.
+
+**How it's kept:** the findings (no coordinates) are stored with the photo. The full metadata, GPS included, is encrypted with the contact-details key. The photo the desk and newsroom see never carries metadata. Claude photo reading is given the findings, never the coordinates.
+
+**What reporters are told:** while the form sends to the Google Sheet, it sends no metadata and keeps saying location data is removed. When it sends to the Kweli Afya API, the hint under the photo button says instead that where and when a photo was taken is kept privately to help check the report and never published (English and Kiswahili; have a native speaker check the Kiswahili). Mention this in the privacy notice and the ODPC registration.
+
+**Limits:** JPEG and PNG photos only. Many phones remove location when sharing a photo, and WhatsApp removes all metadata, so expect most photos to have little or none.
+
 ## Claude photo reading
 
 On a report with photos, **Read with Claude** asks Claude (Opus 5.5) to describe the photo for the desk:
