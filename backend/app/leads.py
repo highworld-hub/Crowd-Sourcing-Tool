@@ -248,3 +248,51 @@ def brief_text(lead: StoryLead) -> str:
         ),
     ]
     return "\n".join(lines) + "\n"
+
+
+def claude_material(lead: StoryLead, readings: dict) -> str:
+    """The ticked material as text for Claude. readings maps attachment id to a photo reading.
+
+    Includes report text (Claude is told never to repeat names from it) and photo descriptions.
+    Never includes contact details.
+    """
+    parts = ["Draft a story lead from this material only.", ""]
+    if lead.county:
+        parts.append(f"County chosen by the desk: {lead.county.name}")
+    if lead.alert is not None:
+        parts.append(
+            f"These reports were grouped automatically into alert {lead.alert.ref} "
+            f"({lead.alert.severity} severity)"
+            + (
+                f"; the desk told the county health team on {_day(lead.alert.county_informed_at)}."
+                if lead.alert.county_informed_at
+                else "; the county health team has not been told yet."
+            )
+        )
+    for r in lead.reports:
+        parts += [
+            "",
+            f"REPORT {r.ref} ({'something happening' if r.kind == 'incident' else 'claim or rumour'})",
+            f"Received: {_day(r.created_at)}. County: {r.county.name}. Place: {r.place or 'not given'}.",
+            f"Kind: {CATEGORY_LABELS.get(r.category or '', r.category or 'not given')}. "
+            f"Affected, as reported: {r.affected or 'not given'}.",
+            f"Desk status: {STATUS_WORDS.get(r.status, r.status)}"
+            + (" (verified)" if r.status == "confirmed" else " (unverified)"),
+            f"Reporter left contact details: {'yes' if r.contact_encrypted is not None else 'no'}.",
+            "Text from the reporter:",
+            r.text,
+        ]
+        for a in r.attachments:
+            reading = readings.get(a.id)
+            if reading:
+                parts.append(f"Photo {a.position + 1}, as read by Claude: {reading.get('description', '')}")
+    for f in lead.fact_checks:
+        parts += [
+            "",
+            f"APPROVED FACT-CHECK {f.ref}: verdict {VERDICT_LABELS.get(f.verdict or '', f.verdict)}",
+            f"Claim: {f.claim}",
+            f"Headline: {f.headline_en or ''}",
+            f"Explanation: {f.explanation_en or ''}",
+            "Sources: " + "; ".join(s.get("title", "") for s in f.sources or []),
+        ]
+    return "\n".join(parts)

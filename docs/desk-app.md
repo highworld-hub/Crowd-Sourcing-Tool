@@ -115,7 +115,24 @@ A story lead is an internal brief for the Willow Health Media newsroom. Nothing 
 
 Before sending, check: unverified reports are marked unverified; no disease is named unless health authorities confirmed it; no reporter or patient can be identified; people to contact are named by role, not by name. For a flagged photo, check for faces, names and house numbers. The newsroom must get the sender's permission before using it.
 
-"Draft with Claude" will be added with Claude photo reading.
+**Draft with Claude** (when Claude is set up) is the alternative to the template. It reads the ticked reports, including their text and any Claude photo readings, and the approved fact-checks, then fills the empty boxes. It is told to use only that material, mark unverified reports, not name diseases or people, and name roles to contact. It can still make mistakes, so check every line. Contact details are never sent.
+
+## Claude photo reading
+
+On a report with photos, **Read with Claude** asks Claude (Opus 5.5) to describe the photo for the desk:
+
+- what it shows, and whether it fits the report (fits, unclear, doesn't fit), with the reason
+- any readable text, copied exactly
+- clues to time and place
+- signs the photo is old, reused or edited
+- anything that could identify someone (faces, names, house numbers, number plates), so it can be blurred or cropped
+- checks to do next
+
+The reading is a suggestion, not a verdict. It's saved with the photo, so it's only paid for once; **Read again** asks for a fresh one. Each reading is logged.
+
+**What goes to Anthropic:** the photo (already stripped of location and camera data) and the report's text, county, place, kind and numbers. Reporters' contact details are never sent. Mention this in the privacy notice before going public.
+
+**Turning it on:** create an API key at console.anthropic.com (Settings, API keys), put it in `.env` as `KWELI_ANTHROPIC_API_KEY=...`, and restart the API (`docker compose up -d api`). Without a key, the buttons don't appear. Each reading or draft is billed to that Anthropic account; set a monthly spend limit in the Console. If Claude declines a request, it's retried automatically on another model; if that also fails, the desk sees a plain message and checks the photo by hand.
 
 ## Run it on your PC
 

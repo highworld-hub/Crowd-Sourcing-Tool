@@ -170,9 +170,9 @@ details input[type="search"] { width: 100%; margin-bottom: 8px; }
 .facts dt { font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .reporttext { white-space: pre-wrap; font-size: 1.05rem; overflow-wrap: anywhere; }
-.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .photo { display: grid; gap: 6px; font-size: .8rem; color: var(--muted); }
-.photo button { padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--sunk); cursor: zoom-in; aspect-ratio: 4 / 3; }
+.photo > button { padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--sunk); cursor: zoom-in; aspect-ratio: 4 / 3; }
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .seen { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 6px 8px; font-weight: 700; }
 .side { display: grid; gap: 16px; position: sticky; top: 84px; }
@@ -256,6 +256,16 @@ details input[type="search"] { width: 100%; margin-bottom: 8px; }
 .viewer.brief .card { width: min(760px, 100%); max-height: 90vh; overflow: auto; }
 .viewer.brief textarea { width: 100%; font: .85rem/1.5 ui-monospace, Consolas, monospace; }
 .viewer.brief button { position: static; }
+
+/* Claude photo reading */
+.reading { color: var(--ink); display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--sunk); font-size: .88rem; }
+.reading .rhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.reading p, .reading ul { margin: 2px 0 0; }
+.reading ul { padding-left: 18px; }
+.pill.m-good { background: var(--good-bg); color: var(--good); }
+.pill.m-bad { background: var(--bad-bg); color: var(--bad); }
+.pill.m-unclear { background: var(--sunk); color: var(--muted); }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--blue); text-decoration: underline; cursor: pointer; font: inherit; }
 
 /* Dashboard */
 :root { --sky-dark: #05748b; --leaf-dark: #1f7a4d; }

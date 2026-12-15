@@ -80,6 +80,7 @@ const LEAD_HISTORY = {
   "lead.edited": "edited",
   "lead.material_changed": "changed the source material",
   "lead.template_filled": "filled empty parts from the template",
+  "lead.claude_drafted": "drafted empty parts with Claude",
   "lead.copied": "copied the brief",
   "lead.sent": "marked it as sent to the newsroom",
   "lead.reopened": "reopened it"
@@ -730,7 +731,8 @@ async function renderReport(view, ref) {
         facts),
       h("section", { class: "card" }, h("h2", {}, "What they reported"), h("p", { class: "reporttext" }, r.text)),
       h("section", { class: "card" }, h("h2", {}, "Photos"),
-        h("p", { class: "muted small" }, "Location data and camera details were removed when the photo was received. Photos shown here are logged with your name."),
+        h("p", { class: "muted small" }, "Location data and camera details were removed when the photo was received. Photos shown here are logged with your name." +
+          (session.me.claude ? " Read with Claude sends the photo and the report text (never contact details) to Anthropic." : "")),
         photos));
 
     view.replaceChildren(
@@ -798,7 +800,53 @@ async function renderReport(view, ref) {
       a.seen_before.length
         ? h("div", { class: "seen" }, "Same picture seen in: ",
           a.seen_before.map((ref, i) => [i ? ", " : "", h("a", { href: "#/reports/" + encodeURIComponent(ref) }, ref)]))
-        : null);
+        : null,
+      readingBox(a));
+  }
+
+  /** Claude's reading of one photo, or a button to ask for it. */
+  function readingBox(a) {
+    const box = h("div", { class: "reading" });
+    const run = async (again) => {
+      box.replaceChildren(h("p", { class: "muted small", role: "status" }, "Claude is reading the photo. This can take up to a minute…"));
+      try {
+        a.reading = await api("/v1/desk/attachments/" + encodeURIComponent(a.id) + "/read" + (again ? "?again=true" : ""), { method: "POST" });
+        draw();
+      } catch (e) {
+        if (e.status !== 401) { box.replaceChildren(h("p", { class: "error" }, e.message), askBtn()); }
+      }
+    };
+    const askBtn = () => h("button", { class: "btn ghost small", type: "button", onclick: () => run(false) }, "Read with Claude");
+    function draw() {
+      const x = a.reading;
+      if (!x) {
+        box.replaceChildren(session.me.claude
+          ? askBtn()
+          : h("p", { class: "muted small" }, "Claude photo reading is off on this server."));
+        return;
+      }
+      const MATCH = { consistent: ["good", "Fits the report"], unclear: ["", "Unclear"], inconsistent: ["bad", "Doesn't fit the report"] };
+      const [cls, label] = MATCH[x.matches_report] || ["", x.matches_report];
+      const part = (title, body) => body && (Array.isArray(body) ? body.length : body.trim())
+        ? h("div", {}, h("b", {}, title), Array.isArray(body) ? h("ul", {}, body.map((t) => h("li", {}, t))) : h("p", {}, body))
+        : null;
+      box.replaceChildren(...[
+        h("div", { class: "rhead" }, h("b", {}, "Claude's reading"), pill("m-" + (cls || "unclear"), label)),
+        h("p", {}, x.description),
+        part("Why", x.matches_report_why),
+        part("Text in the photo", x.visible_text),
+        part("Time and place clues", x.time_and_place_clues),
+        part("Signs it's reused or edited", x.reuse_or_editing_signs),
+        x.identifying_details.length
+          ? h("div", { class: "note-box" }, h("b", {}, "Could identify someone: "), x.identifying_details.join("; "),
+            ". Blur or crop before the photo goes anywhere.")
+          : null,
+        part("Checks to do", x.checks_to_do),
+        h("p", { class: "muted small" }, "A suggestion, not a verdict. Asked by " + x.read_by + " · " + fullDate(x.read_at) + ". ",
+          session.me.claude ? h("button", { class: "linkbtn", type: "button", onclick: () => run(true) }, "Read again") : null)].filter(Boolean));
+    }
+    draw();
+    return box;
   }
 
   function workCard(r) {
@@ -1491,13 +1539,31 @@ async function renderLead(view, ref) {
       try { await saveFirst(); } catch (e) { if (e.status !== 401) toast(e.message, true); fill.disabled = false; return; }
       if (!(await act(() => api(path + "/template", { method: "POST" }), "Empty parts filled from the template. Check every line before sending."))) fill.disabled = false;
     });
+    const draftBtn = session.me.claude
+      ? h("button", { class: "btn ghost", type: "button", disabled: !hasMaterial,
+        title: hasMaterial ? "" : "Tick some source material first" }, "Draft with Claude")
+      : null;
+    if (draftBtn) {
+      draftBtn.addEventListener("click", async () => {
+        draftBtn.disabled = true;
+        draftBtn.textContent = "Claude is drafting…";
+        try { await saveFirst(); } catch (e) { if (e.status !== 401) toast(e.message, true); draftBtn.disabled = false; draftBtn.textContent = "Draft with Claude"; return; }
+        if (!(await act(() => api(path + "/draft", { method: "POST" }), "Claude filled the empty boxes. Check every line before sending."))) {
+          draftBtn.disabled = false;
+          draftBtn.textContent = "Draft with Claude";
+        }
+      });
+    }
     const save = h("button", { class: "btn", type: "submit" }, "Save");
     const form = h("form", { class: "card stackform", oninput: () => { dirty = true; }, onchange: () => { dirty = true; } },
       h("h2", {}, "The brief"),
       h("div", { class: "note-box" }, h("b", {}, "Before it goes to the newsroom: "),
         "mark unverified reports as unverified; don't name a disease unless health authorities have confirmed it; " +
         "never name or identify reporters or patients; name roles to contact, not people."),
-      h("div", { class: "btnrow" }, fill, h("span", { class: "muted small" }, "Fills only empty boxes, from the ticked material. It never copies report text.")),
+      h("div", { class: "btnrow" }, fill, draftBtn),
+      h("p", { class: "muted small" }, "Both fill only empty boxes, from the ticked material. The template never copies report text. " +
+        (draftBtn ? "Claude reads the report text and photo readings (never contact details), and is told not to name people or diseases; " +
+          "it can still make mistakes, so check every line." : "")),
       h("div", { class: "three" },
         h("label", { class: "field", for: "l-ver" }, "Verification", verification),
         h("label", { class: "field", for: "l-county" }, "County", county),
