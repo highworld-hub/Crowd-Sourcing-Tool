@@ -72,6 +72,22 @@ docker compose run --rm api sh -c "pip install -e '.[dev]' && ruff check . && py
 
 Editors are the desk users listed in `KWELI_DESK_EDITORS`. `PATCH` also takes optional `expert_name` and `expert_note` for a health expert the desk consulted.
 
+### Outbreak alerts
+
+Incident reports are grouped into alerts automatically as they arrive (rules in [`backend/app/alerts.py`](../backend/app/alerts.py) and [desk-app.md](desk-app.md#outbreak-alerts)). Changing a report's status re-rates its alert. An email goes to `KWELI_NOTIFY_EMAIL` when an alert starts or its rating goes up.
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/v1/desk/alerts?status=active&county=&severity=&group=&limit=&offset=` | List alerts, most serious first. `status` is `active` (default), `closed` or `all`. `X-Total-Count` gives the number of matches. |
+| `GET` | `/v1/desk/alerts/{ref}` | One alert with its reports and history |
+| `POST` | `/v1/desk/alerts/{ref}/informed` | Record that the county health team was told: `{"note": "Who, how, what they said"}` |
+| `POST` | `/v1/desk/alerts/{ref}/close` | Close it: `{"note": "Why"}` |
+| `POST` | `/v1/desk/alerts/{ref}/reopen` | Reopen a closed alert |
+| `POST` | `/v1/desk/alerts/{ref}/reports` | Add an incident report from the same county: `{"report_ref": "IN-..."}` |
+| `DELETE` | `/v1/desk/alerts/{ref}/reports/{report_ref}` | Remove a wrongly grouped report |
+
+Report details include `alert` (the alert the report is in, if any), and `/v1/desk/counties/summary` includes `active_alerts` and `alert_severity` per county.
+
 **Statuses:** `new`, `verifying`, `confirmed`, `not_confirmed`, `false_alarm`, `sent_to_review`, `rejected`.
 
 ## Data
@@ -82,6 +98,7 @@ Editors are the desk users listed in `KWELI_DESK_EDITORS`. `PATCH` also takes op
 | `reports` | One row per report. `contact_encrypted` is unreadable without `KWELI_CONTACT_KEY`. |
 | `attachments` | Photo details and fingerprints. The files themselves are in private storage. |
 | `desk_notes` | Notes the desk adds to a report |
+| `alerts`, `alert_reports` | Outbreak alerts and the reports in them. A report is in at most one alert. |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 
 Database changes go in `backend/alembic/versions/` as numbered migrations. They run automatically when the API starts.
@@ -93,7 +110,7 @@ All settings are environment variables starting with `KWELI_`. See [`backend/app
 ## What comes next
 
 1. Desk web app (Next.js) with single sign-on and two-factor authentication. It replaces the desk tokens.
-2. Live updates to the desk (WebSockets) and alert grouping by county.
+2. Live updates to the desk (WebSockets).
 3. Claims workflow, editor approval and the fact-check library.
 4. Media and AI checks as background jobs (Celery): OCR, transcription, reverse image search, Claude analysis.
 5. Importing earlier reports from the Google Sheet.

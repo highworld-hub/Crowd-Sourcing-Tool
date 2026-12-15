@@ -169,6 +169,61 @@ class FactCheckReport(Base):
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Alert(Base):
+    """A possible outbreak: incident reports of one kind from one county close together in time.
+
+    Created and grown automatically as reports arrive (see app/alerts.py). The desk records when the
+    county health team was told, and closes the alert when it is dealt with.
+    """
+
+    __tablename__ = "alerts"
+    __table_args__ = (
+        CheckConstraint("status in ('active','closed')", name="ck_alerts_status"),
+        CheckConstraint("severity in ('low','medium','high')", name="ck_alerts_severity"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ref: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    county_code: Mapped[int] = mapped_column(ForeignKey("counties.code"), index=True)
+    group: Mapped[str] = mapped_column(String(12))  # see reference.ALERT_GROUPS
+    severity: Mapped[str] = mapped_column(String(8), default="low", index=True)
+    status: Mapped[str] = mapped_column(String(8), default="active", index=True)
+    first_report_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_report_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    county_informed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    county_informed_by: Mapped[str | None] = mapped_column(String(80))
+    county_informed_note: Mapped[str | None] = mapped_column(Text)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[str | None] = mapped_column(String(80))
+    close_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    county: Mapped[County] = relationship(lazy="joined")
+    reports: Mapped[list[Report]] = relationship(
+        secondary="alert_reports", order_by="Report.created_at", viewonly=True
+    )
+
+
+class AlertReport(Base):
+    """Reports in an alert. A report belongs to at most one alert."""
+
+    __tablename__ = "alert_reports"
+
+    alert_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("alerts.id", ondelete="CASCADE"), primary_key=True
+    )
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True, unique=True
+    )
+    added_by: Mapped[str] = mapped_column(String(80))  # "system" when grouped automatically
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AuditEvent(Base):
     """Append-only record of who did what. Rows are never updated or deleted by the application."""
 

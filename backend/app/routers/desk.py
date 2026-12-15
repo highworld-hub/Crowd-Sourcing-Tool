@@ -3,15 +3,16 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import audit
+from .. import alerts, audit
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import hamming
-from ..models import Attachment, County, DeskNote, FactCheck, FactCheckReport, Report
+from ..models import Alert, Attachment, County, DeskNote, FactCheck, FactCheckReport, Report
+from ..notify import notify_alert
 from ..reference import COUNTY_CODE_BY_NAME, KINDS, STATUSES
 from ..schemas import (
     AttachmentOut,
@@ -52,6 +53,12 @@ def _summary(r: Report) -> dict:
         "has_contact": r.contact_encrypted is not None,
         "created_at": r.created_at,
     }
+
+
+def _alert_link(a: Alert | None) -> dict | None:
+    if a is None:
+        return None
+    return {"ref": a.ref, "status": a.status, "severity": a.severity, "group": a.group}
 
 
 def _get_report(db: Session, ref: str) -> Report:
@@ -176,6 +183,7 @@ def get_report(
         attachments=attachments,
         notes=[NoteOut(author=n.author, body=n.body, created_at=n.created_at) for n in r.notes],
         updated_at=r.updated_at,
+        alert=_alert_link(alerts.alert_for_report(db, r)),
         fact_checks=[
             {
                 "ref": f.ref,
@@ -198,12 +206,14 @@ def get_report(
 def update_report(
     ref: str,
     change: ReportUpdate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user: DeskUser = Depends(require_desk_user),
     cipher: ContactCipher = Depends(get_cipher),
     settings: Settings = Depends(get_settings),
 ):
     r = _get_report(db, ref)
+    alert_change = None
     if change.assigned_to is not None:
         new_assignee = change.assigned_to.strip() or None
         if new_assignee is not None and new_assignee not in _team(settings):
@@ -220,10 +230,14 @@ def update_report(
             old=r.status, new=change.status,
         )
         r.status = change.status
+        # Confirming a report, or marking it a false alarm, can change its alert's severity.
+        alert_change = alerts.report_changed(db, r, user.label)
     if change.note:
         db.add(DeskNote(report_id=r.id, author=user.label, body=change.note))
         audit.record(db, actor=user.label, action="report.note_added", entity_type="report", entity_id=r.ref)
     db.commit()
+    if alert_change is not None:
+        background.add_task(notify_alert, settings, alert_change)
     db.expire_all()
     return get_report(ref, include_contact=False, db=db, user=user, cipher=cipher)
 
@@ -268,6 +282,16 @@ def county_summary(db: Session = Depends(get_db), user: DeskUser = Depends(requi
             .group_by(Report.county_code)
         ).all()
     )
+    # Highest severity among each county's active alerts.
+    rank = {"low": 1, "medium": 2, "high": 3}
+    worst: dict[int, str] = {}
+    active: dict[int, int] = {}
+    for code, severity in db.execute(
+        select(Alert.county_code, Alert.severity).where(Alert.status == "active")
+    ).all():
+        active[code] = active.get(code, 0) + 1
+        if rank[severity] > rank.get(worst.get(code, ""), 0):
+            worst[code] = severity
     counties = db.scalars(select(County).order_by(County.code)).all()
     return [
         CountySummary(
@@ -275,6 +299,8 @@ def county_summary(db: Session = Depends(get_db), user: DeskUser = Depends(requi
             county=c.name,
             incidents_72h=incidents.get(c.code, 0),
             claims_30d=claims.get(c.code, 0),
+            active_alerts=active.get(c.code, 0),
+            alert_severity=worst.get(c.code),
         )
         for c in counties
     ]
