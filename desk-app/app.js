@@ -1,7 +1,7 @@
 /*
  * Kweli Afya desk app (first version).
  *
- * Screens: sign in, outbreak alerts, report inbox, one report, fact-checks, story leads, county map.
+ * Screens: sign in, dashboard, outbreak alerts, report inbox, one report, fact-checks, story leads, county map.
  * Talks only to the Kweli Afya API (see config.js). No build step, no libraries.
  *
  * Sign-in is interim: each desk user has a personal access code (created with
@@ -270,7 +270,7 @@ async function route() {
   $("#top").hidden = false;
   $("#who-label").textContent = session.me.label + (session.me.is_editor ? " (editor)" : "");
 
-  const section = ["map", "factchecks", "alerts", "leads"].includes(parts[0]) ? parts[0] : "reports";
+  const section = ["map", "factchecks", "alerts", "leads", "dashboard"].includes(parts[0]) ? parts[0] : "reports";
   document.querySelectorAll("[data-nav]").forEach((a) => {
     a.toggleAttribute("aria-current", a.dataset.nav === section);
     if (a.dataset.nav === section) a.setAttribute("aria-current", "page");
@@ -279,6 +279,7 @@ async function route() {
 
   if (parts[0] === "alerts" && parts[1]) return renderAlert(view, decodeURIComponent(parts[1]));
   if (parts[0] === "alerts") return renderAlerts(view, params);
+  if (parts[0] === "dashboard") return renderDashboard(view, params);
   if (parts[0] === "leads" && parts[1]) return renderLead(view, decodeURIComponent(parts[1]));
   if (parts[0] === "leads") return renderLeads(view, params);
   if (parts[0] === "reports" && parts[1]) return renderReport(view, decodeURIComponent(parts[1]));
@@ -1640,10 +1641,145 @@ async function renderLead(view, ref) {
   }
 }
 
+/* ---------- Dashboard ---------- */
+
+const STAGE_ORDER = ["new", "verifying", "sent_to_review", "confirmed", "not_confirmed", "false_alarm", "rejected"];
+
+/** Horizontal bars for a small breakdown: one hue, value written at the end, so colour is never needed to read it. */
+function barList(entries, { label = (k) => k, colour = "var(--blue)", empty = "Nothing yet." } = {}) {
+  const rows = entries.filter(([, n]) => n > 0);
+  if (!rows.length) return h("p", { class: "muted small" }, empty);
+  const max = Math.max(...rows.map(([, n]) => n));
+  const total = rows.reduce((s, [, n]) => s + n, 0);
+  return h("ul", { class: "bars" }, rows.map(([k, n]) => h("li", { title: `${label(k)}: ${n} (${Math.round((n / total) * 100)}%)` },
+    h("span", { class: "bl" }, label(k)),
+    h("span", { class: "bt" }, h("i", { style: `width:${Math.max(2, (n / max) * 100)}%;background:${colour}` })),
+    h("b", {}, String(n)))));
+}
+
+/** Claim reports per day: thin columns on a recessive grid, a tooltip on each day. */
+function dayChart(days) {
+  const W = 420, H = 150, L = 24, B = 20, T = 8;
+  const max = Math.max(1, ...days.map((d) => d.count));
+  const top = max <= 4 ? max : Math.ceil(max / 4) * 4;
+  const step = (W - L) / days.length;
+  const y = (v) => H - B - (v / top) * (H - B - T);
+  const fmt = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-KE", { day: "numeric", month: "short", timeZone: "Africa/Nairobi" });
+  const ticks = top <= 4 ? Array.from({ length: top + 1 }, (_, i) => i) : [0, top / 4, top / 2, (3 * top) / 4, top];
+  const tip = h("div", { class: "charttip", hidden: true });
+  const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `Claim reports per day for the last 30 days. Highest: ${max} in one day.` },
+    ticks.map((t) => [
+      svg("line", { x1: L, x2: W, y1: y(t), y2: y(t), class: t ? "grid" : "base" }),
+      svg("text", { x: L - 6, y: y(t) + 4, "text-anchor": "end", class: "axis" }, String(t))]).flat(),
+    days.map((d, i) => {
+      const x = L + i * step;
+      const bar = d.count ? svg("rect", { x: x + step * 0.2, y: y(d.count), width: step * 0.6, height: y(0) - y(d.count), rx: 2, class: "col" }) : null;
+      const hit = svg("rect", { x, y: T, width: step, height: H - B - T, class: "hit", tabindex: "0",
+        "aria-label": `${fmt(d.date)}: ${d.count}`,
+        onmouseenter: () => show(i), onfocus: () => show(i), onmouseleave: hide, onblur: hide });
+      return [bar, hit];
+    }).flat(),
+    [0, 14, 29].map((i) => svg("text", { x: L + i * step + step / 2, y: H - 6, "text-anchor": i === 0 ? "start" : i === 29 ? "end" : "middle", class: "axis" },
+      i === 29 ? "Today" : fmt(days[i].date))));
+  function show(i) {
+    const d = days[i];
+    tip.textContent = `${fmt(d.date)}: ${d.count} claim report${d.count === 1 ? "" : "s"}`;
+    tip.style.left = ((L + i * step + step / 2) / W) * 100 + "%";
+    tip.hidden = false;
+  }
+  function hide() { tip.hidden = true; }
+  return h("div", { class: "daychart" }, chart, tip);
+}
+
+async function renderDashboard(view, params) {
+  document.title = "Dashboard · Kweli Afya desk";
+  const topic = TOPIC[params.get("topic")] ? params.get("topic") : "";
+  const topicSel = h("select", { id: "d-topic", onchange: (e) => { location.hash = "#/dashboard" + (e.target.value ? "?topic=" + e.target.value : ""); } },
+    h("option", { value: "" }, "All topics"), Object.entries(TOPIC).map(([v, t]) => h("option", { value: v, selected: topic === v }, t)));
+  view.replaceChildren(h("div", { class: "empty" }, "Loading the dashboard…"));
+
+  let d, alerts;
+  try {
+    [d, alerts] = await Promise.all([
+      api("/v1/desk/dashboard" + (topic ? "?topic=" + topic : "")),
+      api("/v1/desk/alerts?limit=5")
+    ]);
+  } catch (e) {
+    if (e.status !== 401) view.replaceChildren(h("div", { class: "empty" }, h("p", { class: "error" }, e.message)));
+    return;
+  }
+
+  const change = d.claims_7d - d.claims_prev_7d;
+  const changeText = d.claims_prev_7d === 0 && d.claims_7d === 0 ? "None in the last two weeks"
+    : (change > 0 ? "▲ " + change + " more" : change < 0 ? "▼ " + -change + " fewer" : "Same") + " than the week before (" + d.claims_prev_7d + ")";
+  const tile = (href, value, label, sub, cls = "") => h(href ? "a" : "div", { class: "tile " + cls, href: href || null },
+    h("b", {}, value), h("span", {}, label), sub ? h("small", {}, sub) : null);
+  const sev = d.alerts_by_severity;
+  const topicNote = topic ? " about " + TOPIC[topic].toLowerCase() : "";
+
+  const tiles = h("div", { class: "tiles" },
+    tile("#/alerts", String(d.active_alerts), "Active alerts",
+      d.active_alerts ? ["high", "medium", "low"].filter((s) => sev[s]).map((s) => sev[s] + " " + s).join(" · ") : "None right now",
+      sev.high ? "hot" : ""),
+    tile("#/reports?kind=claim", String(d.claims_7d), "Claim reports, last 7 days" + topicNote, changeText),
+    tile("#/reports?kind=claim", String(d.claims_awaiting_verdict), "Claims awaiting a verdict" + topicNote, "Open, with no approved fact-check"),
+    tile("#/factchecks?status=approved", String(d.fact_checks_approved), "Approved fact-checks", d.fact_checks_in_progress + " in progress"),
+    tile(null, d.median_days_to_verdict === null ? "–" : String(d.median_days_to_verdict), "Median days to a verdict",
+      d.verdict_sample ? "From first report to approval, " + d.verdict_sample + " fact-check" + (d.verdict_sample === 1 ? "" : "s") : "No approved fact-checks with reports yet"),
+    topic ? null : tile("#/leads", String(d.story_leads_draft), "Story leads in draft", d.story_leads_sent_30d + " sent to the newsroom in 30 days"));
+
+  const alertList = h("section", { class: "card" }, h("div", { class: "pagehead" }, h("h2", {}, "Active alerts"), h("a", { href: "#/alerts" }, "All alerts")),
+    alerts.length
+      ? h("ul", { class: "minilist" }, alerts.map((a) => h("li", {},
+        h("div", {}, h("a", { href: "#/alerts/" + encodeURIComponent(a.ref) }, alertTitle(a)),
+          h("div", { class: "muted small" }, alertFigures(a) + " · latest " + ago(a.last_report_at))),
+        severityPill(a.severity))))
+      : h("p", { class: "muted" }, "No active alerts."));
+
+  const trending = h("section", { class: "card" }, h("h2", {}, "Trending claims"),
+    h("p", { class: "muted small" }, "Fact-checks by the number of claim reports linked to them this week, against last week." +
+      (d.unlinked_claims_7d ? " " + d.unlinked_claims_7d + " claim report" + (d.unlinked_claims_7d === 1 ? " this week isn't" : "s this week aren't") + " linked to a fact-check yet." : "")),
+    d.trending.length
+      ? h("table", { class: "trend" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Claim"), h("th", {}, "Verdict"), h("th", { class: "num" }, "This week"), h("th", { class: "num" }, "Last week"))),
+        h("tbody", {}, d.trending.map((t) => h("tr", {},
+          h("td", {}, h("a", { href: "#/factchecks/" + encodeURIComponent(t.ref) }, t.headline_en || t.claim), h("div", { class: "muted small" }, t.ref + " · " + (TOPIC[t.topic] || t.topic))),
+          h("td", {}, t.status === "approved" ? verdictPill(t.verdict) : fcStatusPill(t.status)),
+          h("td", { class: "num" }, h("b", {}, String(t.this_week)), t.this_week > t.last_week ? h("span", { class: "up", title: "Up on last week" }, " ▲") : null),
+          h("td", { class: "num" }, String(t.last_week))))))
+      : h("p", { class: "muted" }, "No claim reports linked to fact-checks in the last two weeks."));
+
+  const progress = h("section", { class: "card" }, h("h2", {}, "Verification progress"),
+    h("div", { class: "three-col" },
+      h("div", {}, h("h3", {}, "Claim reports by stage, 30 days"),
+        barList(STAGE_ORDER.map((s) => [s, d.claim_stages[s] || 0]), { label: (k) => STATUS[k] || k, empty: "No claim reports in 30 days." })),
+      h("div", {}, h("h3", {}, "Verdicts of approved fact-checks"),
+        barList(Object.keys(VERDICT).map((v) => [v, d.verdicts[v] || 0]), { label: (k) => VERDICT[k] || k, colour: "var(--sky-dark)", empty: "No approved fact-checks yet." })),
+      h("div", {}, h("h3", {}, "Where people saw the claims, 30 days"),
+        barList(Object.entries(d.channels).sort((a, b) => b[1] - a[1]), { label: (k) => CHANNEL[k] || (k === "unknown" ? "Not given" : k), colour: "var(--leaf-dark)", empty: "No claim reports in 30 days." }))));
+
+  const mapBox = h("section", { class: "card dashmap" });
+  view.replaceChildren(
+    h("div", { class: "pagehead" },
+      h("div", {}, h("h1", {}, "Dashboard"), h("p", { class: "muted small" }, "How reports, alerts and fact-checks stand right now. Times are Nairobi time.")),
+      h("label", { class: "field", for: "d-topic" }, "Claim topic", topicSel)),
+    topic ? h("p", { class: "note-box" }, "Claim figures count only claim reports linked to a fact-check about " + TOPIC[topic].toLowerCase() +
+      ". Alerts and the map aren't filtered.") : "",
+    tiles,
+    h("div", { class: "dashgrid" },
+      h("section", { class: "card" }, h("h2", {}, "Claim reports per day" + topicNote), h("p", { class: "muted small" }, "Last 30 days"), dayChart(d.claims_per_day)),
+      alertList),
+    mapBox,
+    h("div", { class: "dashgrid" }, trending, progress));
+  renderMap(mapBox, new URLSearchParams(), { embedded: true });
+}
+
 /* ---------- County map ---------- */
 
-async function renderMap(view, params) {
-  document.title = "County map · Kweli Afya desk";
+/** The county map. With embedded: true it draws inside a dashboard section and leaves the address alone. */
+async function renderMap(view, params, { embedded = false } = {}) {
+  if (!embedded) document.title = "County map · Kweli Afya desk";
   const layer = params.get("layer") === "claims" ? "claims" : "incidents";
   let selected = params.get("county") || "";
   view.replaceChildren(h("div", { class: "empty" }, "Loading the map…"));
@@ -1665,6 +1801,7 @@ async function renderMap(view, params) {
   const fill = (v) => (level(v) ? `color-mix(in srgb, ${colour} ${PCT[level(v)]}%, #ffffff)` : "#eef3f8");
 
   const setHash = (changes) => {
+    if (embedded) return;
     const q = new URLSearchParams({ layer, county: selected, ...changes });
     for (const [k, v] of [...q]) if (!v) q.delete(k);
     history.replaceState(null, "", "#/map?" + q);
@@ -1730,12 +1867,15 @@ async function renderMap(view, params) {
       h("a", { class: "btn ghost", href: inboxHash([["county", c.county], ["status", "new"]]) }, "Only new ones")));
   }
 
+  const layerChip = (name, label) => embedded
+    ? h("button", { type: "button", class: "chip", "aria-pressed": String(layer === name),
+      onclick: () => renderMap(view, new URLSearchParams({ layer: name, county: selected }), { embedded }) }, label)
+    : h("a", { class: "chip", href: "#/map?layer=" + name + (selected ? "&county=" + encodeURIComponent(selected) : ""), "aria-pressed": String(layer === name) }, label);
   view.replaceChildren(
     h("div", { class: "pagehead" },
-      h("div", {}, h("h1", {}, "County map"), h("p", { class: "muted small" }, "Shaded by " + unit + ".")),
+      h("div", {}, h(embedded ? "h2" : "h1", {}, "County map"), h("p", { class: "muted small" }, "Shaded by " + unit + ".")),
       h("div", { class: "counts", role: "group", "aria-label": "Map layer" },
-        h("a", { class: "chip", href: "#/map?layer=incidents" + (selected ? "&county=" + encodeURIComponent(selected) : ""), "aria-pressed": String(layer === "incidents") }, "Incidents, 72 h"),
-        h("a", { class: "chip", href: "#/map?layer=claims" + (selected ? "&county=" + encodeURIComponent(selected) : ""), "aria-pressed": String(layer === "claims") }, "Claims, 30 days"))),
+        layerChip("incidents", "Incidents, 72 h"), layerChip("claims", "Claims, 30 days"))),
     h("div", { class: "mapwrap" },
       h("section", { class: "card map" }, map, h("div", { class: "legend" }, ...legendBins),
         rows.some((r) => r.alert_severity)

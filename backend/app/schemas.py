@@ -578,5 +578,49 @@ class LeadLinkOut(BaseModel):
     title: str | None
 
 
+# ---------- Dashboard ----------
+
+
+class DayCount(BaseModel):
+    date: str
+    count: int
+
+
+class TrendingClaim(BaseModel):
+    ref: str
+    claim: str
+    headline_en: str | None
+    verdict: str | None
+    status: str
+    topic: str
+    this_week: int
+    last_week: int
+
+
+class Dashboard(BaseModel):
+    topic: str | None
+    active_alerts: int
+    alerts_by_severity: dict[str, int]
+    claims_7d: int
+    claims_prev_7d: int = Field(description="Claim reports in the 7 days before that")
+    claims_awaiting_verdict: int = Field(
+        description="Open claim reports (new, being checked or fact-checked) with no approved fact-check"
+    )
+    fact_checks_approved: int
+    fact_checks_in_progress: int
+    median_days_to_verdict: float | None = Field(
+        description="Median days from the first linked report to the approved fact-check"
+    )
+    verdict_sample: int = Field(description="Approved fact-checks the median is based on")
+    story_leads_draft: int
+    story_leads_sent_30d: int
+    claims_per_day: list[DayCount] = Field(description="Claim reports per day, last 30 days, Nairobi dates")
+    trending: list[TrendingClaim] = Field(description="Fact-checks by claim reports linked this week")
+    unlinked_claims_7d: int = Field(description="Claim reports this week not linked to any fact-check")
+    claim_stages: dict[str, int] = Field(description="Claim reports in the last 30 days by status")
+    verdicts: dict[str, int] = Field(description="Approved fact-checks by verdict")
+    channels: dict[str, int] = Field(description="Claim reports in the last 30 days by where people saw them")
+
+
 ReportDetail.model_rebuild()
 AlertDetail.model_rebuild()

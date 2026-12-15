@@ -107,6 +107,12 @@ Internal briefs for the newsroom (rules in [`backend/app/leads.py`](../backend/a
 
 Report and alert details include `story_leads`.
 
+### Dashboard
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/v1/desk/dashboard?topic=` | Headline numbers, claim reports per day (30 days, Nairobi dates), trending fact-checks, claim stages, verdicts and channels. `topic` narrows claim figures to reports linked to a fact-check of that topic. |
+
 **Statuses:** `new`, `verifying`, `confirmed`, `not_confirmed`, `false_alarm`, `sent_to_review`, `rejected`.
 
 ## Data
