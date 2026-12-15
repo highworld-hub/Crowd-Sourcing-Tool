@@ -66,7 +66,8 @@ def clean_tables():
     with get_engine().begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE alert_reports, alerts, fact_check_reports, fact_checks, desk_notes, attachments, "
+                "TRUNCATE story_lead_reports, story_lead_fact_checks, story_leads, alert_reports, alerts, "
+                "fact_check_reports, fact_checks, desk_notes, attachments, "
                 "reports, audit_events RESTART IDENTITY CASCADE"
             )
         )

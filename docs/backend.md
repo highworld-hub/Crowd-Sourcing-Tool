@@ -88,6 +88,25 @@ Incident reports are grouped into alerts automatically as they arrive (rules in 
 
 Report details include `alert` (the alert the report is in, if any), and `/v1/desk/counties/summary` includes `active_alerts` and `alert_severity` per county.
 
+### Story leads
+
+Internal briefs for the newsroom (rules in [`backend/app/leads.py`](../backend/app/leads.py) and [desk-app.md](desk-app.md#story-leads)).
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/v1/desk/leads?status=&county=&q=&limit=&offset=` | List leads, most recently changed first. `status` is `draft` or `sent`. `X-Total-Count` gives the number of matches. |
+| `POST` | `/v1/desk/leads` | Start one: `{"alert_ref": "AL-..."}`, `{"report_ref": "IN-..."}`, `{"fact_check_ref": "FC-..."}` or `{}` |
+| `GET` | `/v1/desk/leads/{ref}` | One lead with its material, photos to choose from and history |
+| `GET` | `/v1/desk/leads/{ref}/options?all_counties=` | Material that can be ticked: incident reports from the last 7 days and approved fact-checks |
+| `PUT` | `/v1/desk/leads/{ref}/material` | Set the ticked material: `{"report_refs": [...], "fact_check_refs": [...]}` |
+| `PATCH` | `/v1/desk/leads/{ref}` | Edit the brief: `verification`, `county`, `topic`, `title`, `summary`, `known`, `unknown`, `reporter_followup`, `angles`, `advice`, `sources`, `photo_id`, `photo_note` |
+| `POST` | `/v1/desk/leads/{ref}/template` | Fill empty parts from the ticked material |
+| `POST` | `/v1/desk/leads/{ref}/brief` | The brief as plain text (logged): `{"text": "..."}` |
+| `POST` | `/v1/desk/leads/{ref}/sent` | Mark as sent to the newsroom (needs a headline and summary) |
+| `POST` | `/v1/desk/leads/{ref}/reopen` | Make a sent lead a draft again |
+
+Report and alert details include `story_leads`.
+
 **Statuses:** `new`, `verifying`, `confirmed`, `not_confirmed`, `false_alarm`, `sent_to_review`, `rejected`.
 
 ## Data
@@ -99,6 +118,7 @@ Report details include `alert` (the alert the report is in, if any), and `/v1/de
 | `attachments` | Photo details and fingerprints. The files themselves are in private storage. |
 | `desk_notes` | Notes the desk adds to a report |
 | `alerts`, `alert_reports` | Outbreak alerts and the reports in them. A report is in at most one alert. |
+| `story_leads`, `story_lead_reports`, `story_lead_fact_checks` | Story leads and their ticked material |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 
 Database changes go in `backend/alembic/versions/` as numbered migrations. They run automatically when the API starts.

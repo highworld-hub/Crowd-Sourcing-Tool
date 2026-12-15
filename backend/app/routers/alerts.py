@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import alerts, audit
 from ..db import get_db
-from ..models import Alert, AlertReport, AuditEvent, Report
+from ..models import Alert, AlertReport, AuditEvent, Report, StoryLead
 from ..reference import ALERT_GROUPS, ALERT_SEVERITIES, ALERT_STATUSES, COUNTY_CODE_BY_NAME
 from ..schemas import AlertDetail, AlertNote, AlertSummary, LinkIn
 from ..security import DeskUser, require_desk_user
@@ -68,6 +68,12 @@ def _detail(db: Session, a: Alert) -> AlertDetail:
         linked_reports=[report_summary(r) for r in reversed(a.reports)],
         history=[
             {"at": e.at, "actor": e.actor, "action": e.action, "details": e.details or {}} for e in history
+        ],
+        story_leads=[
+            {"ref": s.ref, "status": s.status, "title": s.title}
+            for s in db.scalars(
+                select(StoryLead).where(StoryLead.alert_id == a.id).order_by(StoryLead.created_at.desc())
+            )
         ],
     )
 

@@ -1,7 +1,7 @@
 /*
  * Kweli Afya desk app (first version).
  *
- * Screens: sign in, outbreak alerts, report inbox, one report, fact-checks, county map.
+ * Screens: sign in, outbreak alerts, report inbox, one report, fact-checks, story leads, county map.
  * Talks only to the Kweli Afya API (see config.js). No build step, no libraries.
  *
  * Sign-in is interim: each desk user has a personal access code (created with
@@ -71,6 +71,19 @@ const GROUP = {
   facility: "Health service problems", other: "Other events"
 };
 const SEVERITY = { high: "High", medium: "Medium", low: "Low" };
+const VERIFICATION = {
+  unverified: "Unverified", partly_confirmed: "Partly confirmed", confirmed: "Confirmed", fact_checked: "Fact-checked"
+};
+const LEAD_STATUS = { draft: "Draft", sent: "Sent to newsroom" };
+const LEAD_HISTORY = {
+  "lead.created": "started the lead",
+  "lead.edited": "edited",
+  "lead.material_changed": "changed the source material",
+  "lead.template_filled": "filled empty parts from the template",
+  "lead.copied": "copied the brief",
+  "lead.sent": "marked it as sent to the newsroom",
+  "lead.reopened": "reopened it"
+};
 const ALERT_HISTORY = {
   "alert.created": "started the alert",
   "alert.report_added": "added",
@@ -133,6 +146,33 @@ const kindPill = (k) => pill(k, KIND[k] || k);
 const verdictPill = (v) => (v ? pill("v-" + v, VERDICT[v] || v) : pill("", "No verdict yet"));
 const fcStatusPill = (s) => pill("f-" + s, FC_STATUS[s] || s);
 const severityPill = (s) => pill("a-" + s, (SEVERITY[s] || s) + " alert");
+const verificationPill = (v) => pill("vf-" + v, VERIFICATION[v] || v);
+const leadStatusPill = (s) => pill("l-" + s, LEAD_STATUS[s] || s);
+
+/** Start a story lead and open it. body: {alert_ref} or {report_ref} or {} for a blank one. */
+async function startLead(body, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const lead = await api("/v1/desk/leads", { method: "POST", body });
+    location.hash = "#/leads/" + encodeURIComponent(lead.ref);
+  } catch (e) {
+    if (e.status !== 401) toast(e.message, true);
+    if (btn) btn.disabled = false;
+  }
+}
+
+/** A small card listing story leads made from a report or alert, with a button to start one. */
+function leadsMiniCard(leads, body, what) {
+  const btn = h("button", { class: "btn ghost", type: "button", onclick: () => startLead(body, btn) }, "Start a story lead from this " + what);
+  return h("section", { class: "card" }, h("h2", {}, "Story leads"),
+    leads.length
+      ? h("ul", { class: "minilist" }, leads.map((l) => h("li", {},
+        h("div", {}, h("a", { href: "#/leads/" + encodeURIComponent(l.ref) }, l.ref),
+          h("div", { class: "muted small" }, l.title || "No headline yet")),
+        leadStatusPill(l.status))))
+      : h("p", { class: "muted small" }, "A brief for the newsroom, built from this " + what + " and other material."),
+    btn);
+}
 
 let toastTimer = null;
 function toast(msg, bad = false) {
@@ -230,7 +270,7 @@ async function route() {
   $("#top").hidden = false;
   $("#who-label").textContent = session.me.label + (session.me.is_editor ? " (editor)" : "");
 
-  const section = ["map", "factchecks", "alerts"].includes(parts[0]) ? parts[0] : "reports";
+  const section = ["map", "factchecks", "alerts", "leads"].includes(parts[0]) ? parts[0] : "reports";
   document.querySelectorAll("[data-nav]").forEach((a) => {
     a.toggleAttribute("aria-current", a.dataset.nav === section);
     if (a.dataset.nav === section) a.setAttribute("aria-current", "page");
@@ -239,6 +279,8 @@ async function route() {
 
   if (parts[0] === "alerts" && parts[1]) return renderAlert(view, decodeURIComponent(parts[1]));
   if (parts[0] === "alerts") return renderAlerts(view, params);
+  if (parts[0] === "leads" && parts[1]) return renderLead(view, decodeURIComponent(parts[1]));
+  if (parts[0] === "leads") return renderLeads(view, params);
   if (parts[0] === "reports" && parts[1]) return renderReport(view, decodeURIComponent(parts[1]));
   if (parts[0] === "map") return renderMap(view, params);
   if (parts[0] === "factchecks" && parts[1] === "new") return renderNewFactCheck(view, params);
@@ -558,7 +600,8 @@ async function renderAlert(view, ref) {
       reportsCard(a));
     view.replaceChildren(
       h("a", { class: "back", href: "#/alerts" }, "← All alerts"),
-      h("div", { class: "detail" }, main, h("aside", { class: "side" }, countyCard(a), closeCard(a), historyCard(a))));
+      h("div", { class: "detail" }, main, h("aside", { class: "side" }, countyCard(a),
+        leadsMiniCard(a.story_leads || [], { alert_ref: a.ref }, "alert"), closeCard(a), historyCard(a))));
   }
 
   function reportsCard(a) {
@@ -691,7 +734,8 @@ async function renderReport(view, ref) {
 
     view.replaceChildren(
       h("a", { class: "back", href: "#/reports" }, "← All reports"),
-      h("div", { class: "detail" }, main, h("aside", { class: "side" }, alertCard(r), workCard(r), factCheckCard(r), contactCard(r), notesCard(r))));
+      h("div", { class: "detail" }, main, h("aside", { class: "side" }, alertCard(r), workCard(r), factCheckCard(r),
+        leadsMiniCard(r.story_leads || [], { report_ref: r.ref }, "report"), contactCard(r), notesCard(r))));
   }
 
   function alertCard(r) {
@@ -1246,6 +1290,353 @@ async function renderFactCheck(view, ref) {
           (e.details.report ? " " + e.details.report : "") +
           (e.details.note ? ": “" + e.details.note + "”" : "") +
           (e.details.approvals_cleared ? " (approval cleared)" : ""))))));
+  }
+}
+
+/* ---------- Story leads ---------- */
+
+async function renderLeads(view, params) {
+  document.title = "Story leads · Kweli Afya desk";
+  const state = { status: params.get("status") || "", q: params.get("q") || "" };
+  const go = (changes) => {
+    const q = new URLSearchParams(Object.assign({}, state, changes));
+    for (const [k, v] of [...q]) if (!v) q.delete(k);
+    location.hash = "#/leads" + (q.toString() ? "?" + q : "");
+  };
+  const search = h("input", { type: "search", value: state.q, placeholder: "Reference, headline or summary" });
+  let t;
+  search.addEventListener("input", () => {
+    clearTimeout(t);
+    t = setTimeout(() => { keepSearchFocus = true; go({ q: search.value.trim() }); }, 450);
+  });
+  const list = h("div", { class: "list" }, h("div", { class: "empty" }, "Loading story leads…"));
+  const newBtn = h("button", { class: "btn", type: "button", onclick: () => startLead({}, newBtn) }, "New story lead");
+
+  view.replaceChildren(
+    h("div", { class: "pagehead" },
+      h("div", {}, h("h1", {}, "Story leads"),
+        h("p", { class: "muted small" }, "Internal briefs for the Willow Health Media newsroom. Nothing is published from here.")),
+      newBtn),
+    h("div", { class: "filters" },
+      h("div", { class: "counts", role: "group", "aria-label": "Show leads" },
+        [["", "All"], ["draft", "Drafts"], ["sent", "Sent to newsroom"]].map(([v, txt]) =>
+          h("button", { type: "button", class: "chip", "aria-pressed": String(state.status === v), onclick: () => go({ status: v }) }, txt))),
+      h("label", { class: "field search" }, "Search", search)),
+    list);
+  if (keepSearchFocus) { keepSearchFocus = false; search.focus(); }
+
+  const q = new URLSearchParams({ limit: 100 });
+  for (const k of ["status", "q"]) if (state[k]) q.set(k, state[k]);
+  try {
+    const rows = await api("/v1/desk/leads?" + q);
+    list.replaceChildren(...(rows.length ? rows.map((l) => h("a", { class: "row lead-row", href: "#/leads/" + encodeURIComponent(l.ref) },
+      h("div", {}, h("div", { class: "ref" }, l.ref), h("div", { class: "when", title: fullDate(l.updated_at) }, ago(l.updated_at))),
+      h("div", { class: "what" },
+        h("div", { class: "where" }, l.title || "No headline yet"),
+        h("div", { class: "text" }, [l.county, l.alert_ref ? "from alert " + l.alert_ref : "",
+          l.reports + (l.reports === 1 ? " report" : " reports"), l.fact_checks ? l.fact_checks + " fact-check" + (l.fact_checks === 1 ? "" : "s") : ""]
+          .filter(Boolean).join(" · "))),
+      h("div", { class: "side" }, h("div", {}, verificationPill(l.verification), " ", leadStatusPill(l.status)),
+        h("div", {}, l.status === "sent" ? "Sent by " + l.sent_by : "By " + l.created_by))))
+      : [h("div", { class: "empty" }, state.status || state.q ? "No story leads match." :
+        "No story leads yet. Start one from an alert, a report, or with New story lead.")]));
+  } catch (e) {
+    if (e.status !== 401) list.replaceChildren(h("div", { class: "empty" }, h("p", { class: "error" }, e.message)));
+  }
+}
+
+async function renderLead(view, ref) {
+  document.title = ref + " · Kweli Afya desk";
+  const path = "/v1/desk/leads/" + encodeURIComponent(ref);
+  view.replaceChildren(h("div", { class: "empty" }, "Loading " + ref + "…"));
+  let lead;
+  try {
+    lead = await api(path);
+  } catch (e) {
+    if (e.status !== 401) {
+      view.replaceChildren(h("a", { class: "back", href: "#/leads" }, "← All story leads"),
+        h("div", { class: "empty" }, h("p", { class: "error" }, e.status === 404 ? "No story lead with reference " + ref + "." : e.message)));
+    }
+    return;
+  }
+  const objectUrls = [];
+  onLeave(() => objectUrls.forEach((u) => URL.revokeObjectURL(u)));
+  let dirty = false;
+  let currentBody = null; // returns the editor's values, while the editor is shown
+  const leaveGuard = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+  window.addEventListener("beforeunload", leaveGuard);
+  onLeave(() => window.removeEventListener("beforeunload", leaveGuard));
+
+  async function act(fn, okMsg) {
+    try {
+      const next = await fn();
+      dirty = false;
+      if (okMsg) toast(okMsg);
+      draw(next);
+      return true;
+    } catch (e) {
+      if (e.status !== 401) toast(e.message, true);
+      return false;
+    }
+  }
+  /** Save unsaved edits first, so template, copy and send work on what's on screen. */
+  const saveFirst = async () => { if (dirty && currentBody) { await api(path, { method: "PATCH", body: currentBody() }); dirty = false; } };
+
+  draw(lead);
+
+  function draw(lead) {
+    const draft = lead.status === "draft";
+    const head = h("section", { class: "card" },
+      h("div", { class: "pagehead" },
+        h("div", {}, h("p", { class: "muted small" }, [lead.ref, lead.county, lead.topic ? TOPIC[lead.topic] : "",
+          lead.alert_ref ? "from alert " + lead.alert_ref : ""].filter(Boolean).join(" · ")),
+          h("h1", {}, lead.title || "New story lead")),
+        h("div", {}, verificationPill(lead.verification), " ", leadStatusPill(lead.status))),
+      h("p", { class: "muted" }, draft
+        ? "Tick the source material, fill the brief (by hand or from the template), then copy it to the newsroom and mark it as sent."
+        : "Sent to the newsroom " + fullDate(lead.sent_at) + " by " + lead.sent_by + ". Reopen it to make changes."),
+      actionsRow(lead));
+    currentBody = null;
+    view.replaceChildren(
+      h("a", { class: "back", href: "#/leads" }, "← All story leads"),
+      h("div", { class: "detail" },
+        h("div", { class: "main" }, head, draft ? editor(lead) : readView(lead)),
+        h("aside", { class: "side" }, materialCard(lead), photoCard(lead), historyCard(lead))));
+  }
+
+  function actionsRow(lead) {
+    const copy = h("button", { class: "btn", type: "button" }, "Copy brief");
+    copy.addEventListener("click", async () => {
+      copy.disabled = true;
+      try {
+        await saveFirst();
+        const { text } = await api(path + "/brief", { method: "POST" });
+        try {
+          await navigator.clipboard.writeText(text);
+          toast("Brief copied. Paste it into the newsroom's tools.");
+        } catch {
+          showBrief(text);
+        }
+        draw(await api(path));
+      } catch (e) {
+        if (e.status !== 401) toast(e.message, true);
+        copy.disabled = false;
+      }
+    });
+    const preview = h("button", { class: "btn ghost", type: "button" }, "Preview brief");
+    preview.addEventListener("click", async () => {
+      try { await saveFirst(); showBrief((await api(path + "/brief", { method: "POST" })).text); draw(await api(path)); }
+      catch (e) { if (e.status !== 401) toast(e.message, true); }
+    });
+    if (lead.status === "sent") {
+      return h("div", { class: "btnrow" }, copy, preview,
+        h("button", { class: "btn ghost", type: "button", onclick: () => act(() => api(path + "/reopen", { method: "POST" }), "Reopened") }, "Reopen to edit"));
+    }
+    const sent = h("button", { class: "btn ghost", type: "button" }, "Mark as sent to newsroom");
+    sent.addEventListener("click", async () => {
+      sent.disabled = true;
+      try { await saveFirst(); } catch (e) { if (e.status !== 401) toast(e.message, true); sent.disabled = false; return; }
+      if (!(await act(() => api(path + "/sent", { method: "POST" }), "Marked as sent to the newsroom"))) sent.disabled = false;
+    });
+    return h("div", { class: "btnrow" }, copy, preview, sent);
+  }
+
+  function showBrief(text) {
+    const area = h("textarea", { readonly: true, rows: "18", "aria-label": "Story lead brief" }, text);
+    const close = () => { v.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    const v = h("div", { class: "viewer brief", role: "dialog", "aria-modal": "true", "aria-label": "Brief",
+      onclick: (e) => { if (e.target === v) close(); } },
+      h("div", { class: "card stackform" }, h("h2", {}, "Brief for the newsroom"),
+        h("p", { class: "muted small" }, "Plain text. Select all and copy it if the Copy button didn't work."),
+        area, h("div", { class: "btnrow" }, h("button", { class: "btn", type: "button", onclick: close }, "Close"))));
+    document.body.append(v);
+    document.addEventListener("keydown", onKey);
+    area.focus();
+    area.select();
+  }
+
+  function editor(lead) {
+    const sel = (id, value, options) => h("select", { id }, options.map(([v, t]) => h("option", { value: v, selected: (value || "") === v }, t)));
+    const verification = sel("l-ver", lead.verification, Object.entries(VERIFICATION));
+    const county = sel("l-county", lead.county, [["", "Not one county"], ...COUNTIES.map((c) => [c, c])]);
+    const topic = sel("l-topic", lead.topic, [["", "No topic"], ...Object.entries(TOPIC)]);
+    const box = (id, label, value, rows, hint) => {
+      const el = h("textarea", { id, rows: String(rows), maxlength: "8000", placeholder: hint || "" }, value || "");
+      return [h("label", { class: "field", for: id }, label, el), el];
+    };
+    const title = h("input", { type: "text", id: "l-title", maxlength: "300", value: lead.title || "", placeholder: "Working headline for the newsroom" });
+    const [summaryF, summary] = box("l-summary", "Summary", lead.summary, 4, "Two or three sentences: what happened, where, and how sure we are.");
+    const [knownF, known] = box("l-known", "What we know", lead.known, 6, "One point per line, each with its source.");
+    const [unknownF, unknown] = box("l-unknown", "What we don't know yet", lead.unknown, 4);
+    const [followF, follow] = box("l-follow", "Follow-up with the reporter", lead.reporter_followup, 3, "What to ask. The desk makes contact; don't put contact details here.");
+    const [anglesF, angles] = box("l-angles", "Possible angles", lead.angles, 3);
+    const [adviceF, advice] = box("l-advice", "Public-health advice the story should carry", lead.advice, 4, "Check it against current Ministry of Health guidance.");
+    const sourceRows = h("div", { class: "sources" });
+    const addSource = (s = { title: "", url: "" }) => {
+      const t = h("input", { type: "text", value: s.title, placeholder: "Source, e.g. County health department statement", "aria-label": "Source title" });
+      const u = h("input", { type: "url", value: s.url, placeholder: "https://…", "aria-label": "Source link" });
+      const row = h("div", { class: "srcrow" }, t, u,
+        h("button", { type: "button", class: "btn ghost small", "aria-label": "Remove source", onclick: () => { row.remove(); dirty = true; } }, "Remove"));
+      sourceRows.append(row);
+    };
+    (lead.sources.length ? lead.sources : [{ title: "", url: "" }]).forEach(addSource);
+
+    const hasMaterial = lead.reports || lead.fact_checks;
+    const fill = h("button", { class: "btn ghost", type: "button", disabled: !hasMaterial,
+      title: hasMaterial ? "" : "Tick some source material first" }, "Fill from template");
+    fill.addEventListener("click", async () => {
+      fill.disabled = true;
+      try { await saveFirst(); } catch (e) { if (e.status !== 401) toast(e.message, true); fill.disabled = false; return; }
+      if (!(await act(() => api(path + "/template", { method: "POST" }), "Empty parts filled from the template. Check every line before sending."))) fill.disabled = false;
+    });
+    const save = h("button", { class: "btn", type: "submit" }, "Save");
+    const form = h("form", { class: "card stackform", oninput: () => { dirty = true; }, onchange: () => { dirty = true; } },
+      h("h2", {}, "The brief"),
+      h("div", { class: "note-box" }, h("b", {}, "Before it goes to the newsroom: "),
+        "mark unverified reports as unverified; don't name a disease unless health authorities have confirmed it; " +
+        "never name or identify reporters or patients; name roles to contact, not people."),
+      h("div", { class: "btnrow" }, fill, h("span", { class: "muted small" }, "Fills only empty boxes, from the ticked material. It never copies report text.")),
+      h("div", { class: "three" },
+        h("label", { class: "field", for: "l-ver" }, "Verification", verification),
+        h("label", { class: "field", for: "l-county" }, "County", county),
+        h("label", { class: "field", for: "l-topic" }, "Topic", topic)),
+      h("label", { class: "field", for: "l-title" }, "Working headline", title),
+      summaryF, knownF, unknownF, followF, anglesF, adviceF,
+      h("div", { class: "field" }, h("span", {}, "Sources"), sourceRows,
+        h("button", { type: "button", class: "btn ghost small addsrc", onclick: () => addSource() }, "Add a source")),
+      h("div", { class: "btnrow" }, save));
+
+    currentBody = () => ({
+      verification: verification.value, county: county.value, topic: topic.value, title: title.value.trim(),
+      summary: summary.value, known: known.value, unknown: unknown.value, reporter_followup: follow.value,
+      angles: angles.value, advice: advice.value,
+      sources: [...sourceRows.querySelectorAll(".srcrow")]
+        .map((r) => ({ title: r.children[0].value.trim(), url: r.children[1].value.trim() }))
+        .filter((s) => s.title || s.url)
+        .map((s) => ({ title: s.title || s.url, url: s.url }))
+    });
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      save.disabled = true;
+      if (!(await act(() => api(path, { method: "PATCH", body: currentBody() }), "Saved"))) save.disabled = false;
+    });
+    return form;
+  }
+
+  function readView(lead) {
+    const part = (label, text) => text ? h("div", {}, h("h3", {}, label), h("p", { class: "reporttext" }, text)) : null;
+    return h("section", { class: "card stackform" }, h("h2", {}, "The brief"),
+      part("Summary", lead.summary), part("What we know", lead.known), part("What we don't know yet", lead.unknown),
+      part("Follow-up with the reporter", lead.reporter_followup), part("Possible angles", lead.angles),
+      part("Public-health advice", lead.advice),
+      lead.sources.length ? h("div", {}, h("h3", {}, "Sources"), h("ul", { class: "srclist" }, lead.sources.map((s) =>
+        h("li", {}, s.url ? h("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.title)))) : null);
+  }
+
+  function materialCard(lead) {
+    const draft = lead.status === "draft";
+    const picker = h("div", { class: "picker" });
+    const choose = h("button", { class: "btn ghost small", type: "button", hidden: !draft }, "Choose material");
+    choose.addEventListener("click", () => openPicker(false));
+
+    async function openPicker(allCounties) {
+      choose.hidden = true;
+      picker.replaceChildren(h("p", { class: "muted small" }, "Loading…"));
+      let opts;
+      try {
+        opts = await api(path + "/options" + (allCounties ? "?all_counties=true" : ""));
+      } catch (e) {
+        if (e.status !== 401) picker.replaceChildren(h("p", { class: "error" }, e.message));
+        return;
+      }
+      const ticked = new Set([...lead.linked_reports.map((r) => r.ref), ...lead.linked_fact_checks.map((f) => f.ref)]);
+      const tick = (ref, label, sub) => h("label", { class: "tick" },
+        h("input", { type: "checkbox", value: ref, checked: ticked.has(ref) }),
+        h("span", {}, h("b", {}, ref), " ", label, sub ? h("span", { class: "muted small" }, " · " + sub) : null));
+      const saveBtn = h("button", { class: "btn small", type: "button" }, "Save material");
+      saveBtn.addEventListener("click", async () => {
+        const picked = [...picker.querySelectorAll("input:checked")].map((i) => i.value);
+        const reports = picked.filter((r) => !r.startsWith("FC-"));
+        const fcs = picked.filter((r) => r.startsWith("FC-"));
+        saveBtn.disabled = true;
+        try { await saveFirst(); } catch (e) { if (e.status !== 401) toast(e.message, true); saveBtn.disabled = false; return; }
+        if (!(await act(() => api(path + "/material", { method: "PUT", body: { report_refs: reports, fact_check_refs: fcs } }), "Material saved"))) saveBtn.disabled = false;
+      });
+      picker.replaceChildren(
+        h("h3", {}, "Incident reports, last 7 days" + (allCounties || !lead.county ? "" : " · " + lead.county)),
+        opts.reports.length
+          ? h("div", { class: "ticks" }, opts.reports.map((r) => tick(r.ref, [r.place, CATEGORY[r.category] || r.category].filter(Boolean).join(", "),
+            [r.county, STATUS[r.status], ago(r.created_at)].join(" · "))))
+          : h("p", { class: "muted small" }, "No recent incident reports."),
+        lead.county && !allCounties
+          ? h("button", { class: "btn ghost small", type: "button", onclick: () => openPicker(true) }, "Show all counties")
+          : null,
+        h("h3", {}, "Approved fact-checks"),
+        opts.fact_checks.length
+          ? h("div", { class: "ticks" }, opts.fact_checks.map((f) => tick(f.ref, f.headline_en || f.claim, VERDICT[f.verdict] || "")))
+          : h("p", { class: "muted small" }, "No approved fact-checks yet."),
+        h("div", { class: "btnrow" }, saveBtn,
+          h("button", { class: "btn ghost small", type: "button", onclick: () => { picker.replaceChildren(); choose.hidden = false; } }, "Cancel")));
+    }
+
+    return h("section", { class: "card" },
+      h("h2", {}, "Source material"),
+      lead.linked_reports.length || lead.linked_fact_checks.length
+        ? h("ul", { class: "minilist" },
+          lead.linked_reports.map((r) => h("li", {},
+            h("div", {}, h("a", { href: "#/reports/" + encodeURIComponent(r.ref) }, r.ref),
+              h("div", { class: "muted small" }, [r.county, r.place, CATEGORY[r.category] || ""].filter(Boolean).join(" · "))),
+            statusPill(r.status))),
+          lead.linked_fact_checks.map((f) => h("li", {},
+            h("div", {}, h("a", { href: "#/factchecks/" + encodeURIComponent(f.ref) }, f.ref),
+              h("div", { class: "muted small" }, f.headline_en || f.claim)),
+            verdictPill(f.verdict))))
+        : h("p", { class: "muted" }, "Nothing ticked yet."),
+      choose, picker);
+  }
+
+  function photoCard(lead) {
+    if (!lead.photo_options.length && !lead.photo) return null;
+    const draft = lead.status === "draft";
+    const preview = h("div", { class: "photos" });
+    const show = (p) => {
+      if (!p) { preview.replaceChildren(); return; }
+      const img = h("img", { alt: "Photo " + (p.position + 1) + " from " + p.report_ref });
+      api(p.url, { raw: true }).then((r) => r.blob()).then((b) => { const u = URL.createObjectURL(b); objectUrls.push(u); img.src = u; })
+        .catch(() => img.replaceWith(h("span", { class: "muted small" }, "Photo couldn't load")));
+      preview.replaceChildren(h("div", { class: "photo" }, h("button", { type: "button", onclick: () => openViewer(img.src), "aria-label": "Open photo larger" }, img)));
+    };
+    show(lead.photo);
+    if (!draft) {
+      return h("section", { class: "card" }, h("h2", {}, "Photo flagged"), preview,
+        lead.photo_note ? h("p", {}, lead.photo_note) : null);
+    }
+    const choice = h("select", { id: "l-photo" }, h("option", { value: "" }, "No photo"),
+      lead.photo_options.map((p) => h("option", { value: p.id, selected: lead.photo && lead.photo.id === p.id }, "Photo " + (p.position + 1) + " from " + p.report_ref)));
+    choice.addEventListener("change", () => show(lead.photo_options.find((p) => p.id === choice.value)));
+    const note = h("textarea", { id: "l-pnote", rows: "2", maxlength: "1000", placeholder: "What it shows, and why it's useful" }, lead.photo_note || "");
+    const save = h("button", { class: "btn small", type: "button" }, "Save photo");
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try { await saveFirst(); } catch (e) { if (e.status !== 401) toast(e.message, true); save.disabled = false; return; }
+      if (!(await act(() => api(path, { method: "PATCH", body: { photo_id: choice.value, photo_note: note.value } }), "Photo saved"))) save.disabled = false;
+    });
+    return h("section", { class: "card stackform" }, h("h2", {}, "Photo to flag"),
+      h("p", { class: "note-box" }, "Check for faces, names and house numbers. The newsroom must get the sender's permission before using it."),
+      h("label", { class: "field", for: "l-photo" }, "Photo", choice), preview,
+      h("label", { class: "field", for: "l-pnote" }, "Note for the newsroom", note),
+      h("div", { class: "btnrow" }, save));
+  }
+
+  function historyCard(lead) {
+    return h("section", { class: "card" }, h("h2", {}, "History"),
+      h("ul", { class: "notes" }, lead.history.map((e) => h("li", {},
+        h("div", { class: "meta" }, fullDate(e.at)),
+        h("div", { class: "body" }, e.actor + " " + (LEAD_HISTORY[e.action] || e.action) +
+          (e.details.added && e.details.added.length ? ": added " + e.details.added.join(", ") : "") +
+          (e.details.removed && e.details.removed.length ? (e.details.added && e.details.added.length ? "; " : ": ") + "removed " + e.details.removed.join(", ") : "") +
+          (e.details.fields && e.details.fields.length ? " (" + e.details.fields.join(", ").replace(/_/g, " ") + ")" : ""))))));
   }
 }
 
