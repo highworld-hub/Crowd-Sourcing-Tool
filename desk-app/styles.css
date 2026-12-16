@@ -345,3 +345,10 @@ table.trend .up { color: var(--bad); font-size: .75rem; }
   .tabs { order: 3; flex-basis: 100%; }
   .who { margin-left: auto; }
 }
+
+/* Videos from the scene */
+.vblock { display: grid; gap: 10px; padding: 12px 0; border-top: 1px solid var(--sunk); }
+.vblock:first-of-type { border-top: 0; }
+.vblock .rhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vplayer video { width: 100%; max-height: 420px; border-radius: 8px; background: #000; display: block; }
+.frames summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }

@@ -91,6 +91,23 @@
           <p class="kw-hint" data-i18n="photosHint"></p>
         </div>
 
+        <!-- Video from the scene: incident reports only, and only when sending to the Kweli Afya API. -->
+        <div class="kw-field" id="kw-video-field" data-only="incident" data-needs-api hidden>
+          <span class="kw-label" id="kw-video-label" data-i18n="video"></span>
+          <div class="kw-capture" role="group" aria-labelledby="kw-video-label" id="kw-video-buttons">
+            <button type="button" class="kw-btn" id="kw-record"><span data-i18n="recordVideo"></span></button>
+            <!-- Fallback when the browser can't record in the page: opens the phone's camera app. -->
+            <label class="kw-btn" hidden><input type="file" id="kw-video-camera" accept="video/*" capture="environment"></label>
+            <label class="kw-btn"><input type="file" id="kw-video-file" accept="video/*"><span data-i18n="chooseVideo"></span></label>
+          </div>
+          <div id="kw-video-chosen" hidden></div>
+          <label class="kw-check" for="kw-share-location">
+            <input type="checkbox" id="kw-share-location">
+            <span data-i18n="shareLocation"></span>
+          </label>
+          <p class="kw-hint" data-i18n="videoHint"></p>
+        </div>
+
         <div class="kw-field">
           <label class="kw-label" for="kw-contact" data-i18n="contact"></label>
           <input type="text" id="kw-contact" name="contact" maxlength="120" autocomplete="off" aria-describedby="kw-contact-hint">
@@ -119,6 +136,11 @@
         <p class="kw-hint" data-i18n="refLabel"></p>
         <p class="kw-ref" id="kw-ref"></p>
         <p id="kw-done-msg"></p>
+        <div class="kw-upload" id="kw-upload" hidden aria-live="polite">
+          <p id="kw-upload-msg"></p>
+          <progress id="kw-upload-bar" max="100" value="0"></progress>
+          <button type="button" class="kw-btn" id="kw-upload-retry" hidden><span data-i18n="videoRetry"></span></button>
+        </div>
         <p class="kw-hint" data-i18n="keepRef"></p>
         <p class="kw-demo" id="kw-demo" data-i18n="demo" hidden></p>
         <button type="button" class="kw-btn kw-btn-solid" id="kw-again" data-i18n="another"></button>

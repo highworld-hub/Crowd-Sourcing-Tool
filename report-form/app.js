@@ -13,6 +13,7 @@
   var state = {
     lang: params.get("lang") === "sw" ? "sw" : "en",
     photos: [],            // { name, data (base64 JPEG, no prefix), width, height, takenAt, url }
+    video: null,           // { blob, url, source, mime, size, durationMs, recordedStart, recordedEnd, location }
     openedAt: Date.now(),
     sending: false
   };
@@ -52,7 +53,10 @@
   function currentType() { var c = form.querySelector("input[name=type]:checked"); return c ? c.value : "incident"; }
   function applyType() {
     var type = currentType();
-    document.querySelectorAll("[data-only]").forEach(function (el) { el.hidden = el.getAttribute("data-only") !== type; });
+    document.querySelectorAll("[data-only]").forEach(function (el) {
+      // Videos need the Kweli Afya API: the Google Sheet intake can't take them.
+      el.hidden = el.getAttribute("data-only") !== type || (el.hasAttribute("data-needs-api") && !sendsMetadata());
+    });
     $("#kw-text-label").textContent = t(type === "incident" ? "iWhat" : "cWhat");
     $("#kw-text-hint").textContent = t(type === "incident" ? "iWhatHint" : "cWhatHint");
   }
@@ -189,6 +193,192 @@
     reportHeight();
   }
 
+  /* ---------- video from the scene ----------
+     Best: recorded inside the form (camera opens in the page, up to 30 s, small file, start and end
+     times known). Fallbacks: the phone's camera app, or choosing a video file. The video is uploaded
+     after the report is saved, so a weak connection can lose the video but never the report. */
+  var MAX_SECONDS = CFG.maxVideoSeconds || 30;
+  var MAX_VIDEO_BYTES = CFG.maxVideoBytes || 60 * 1024 * 1024;
+  var recorder = null;
+
+  function pickMime() {
+    var options = ["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+    for (var i = 0; i < options.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(options[i])) return options[i];
+    return "";
+  }
+  function canRecordHere() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  }
+  function startLocation(target) {
+    if (!$("#kw-share-location").checked || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      target.location = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: new Date(pos.timestamp).toISOString() };
+    }, function () { /* refused or unavailable: the report still goes */ }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+  }
+
+  function openRecorder() {
+    clearError();
+    if (!canRecordHere()) { showError(t("recNoCamera")); $("#kw-video-camera").click(); return; }
+    var overlay = document.createElement("div");
+    overlay.className = "kw-rec";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", t("recordVideo"));
+    overlay.innerHTML = '<video class="kw-rec-view" autoplay muted playsinline></video>' +
+      '<p class="kw-rec-time" aria-live="polite"></p>' +
+      '<div class="kw-rec-actions"><button type="button" class="kw-btn kw-btn-solid kw-rec-go"></button>' +
+      '<button type="button" class="kw-btn kw-rec-cancel"><span></span></button></div>';
+    document.body.appendChild(overlay);
+    var view = overlay.querySelector(".kw-rec-view"), timeEl = overlay.querySelector(".kw-rec-time");
+    var go = overlay.querySelector(".kw-rec-go"), cancel = overlay.querySelector(".kw-rec-cancel");
+    go.textContent = t("recStart");
+    cancel.querySelector("span").textContent = t("recCancel");
+    var stream = null, chunks = [], timer = null, take = null;
+
+    function close() {
+      if (timer) clearInterval(timer);
+      if (recorder && recorder.state === "recording") { recorder.onstop = null; recorder.stop(); }
+      if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); });
+      recorder = null;
+      overlay.remove();
+      $("#kw-record").focus();
+      reportHeight();
+    }
+    cancel.addEventListener("click", close);
+
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } },
+      audio: true
+    }).then(function (s) {
+      stream = s;
+      view.srcObject = s;
+      go.focus();
+    }, function () {
+      close();
+      showError(t("recNoCamera"));
+      $("#kw-video-camera").click();
+    });
+
+    go.addEventListener("click", function () {
+      if (!stream) return;
+      if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+      var mime = pickMime();
+      chunks = [];
+      take = { source: "recorded", recordedStart: new Date().toISOString() };
+      startLocation(take);
+      try {
+        recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 1200000, audioBitsPerSecond: 64000 } : undefined);
+      } catch (e) {
+        recorder = new MediaRecorder(stream);
+      }
+      recorder.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      recorder.onstop = function () {
+        if (timer) clearInterval(timer);
+        take.recordedEnd = new Date().toISOString();
+        var type = (recorder && recorder.mimeType) || mime || "video/webm";
+        var blob = new Blob(chunks, { type: type.split(";")[0] });
+        take.durationMs = new Date(take.recordedEnd) - new Date(take.recordedStart);
+        stream.getTracks().forEach(function (tr) { tr.stop(); });
+        stream = null;
+        recorder = null;
+        overlay.remove();
+        setVideo(blob, take);
+      };
+      var started = Date.now();
+      recorder.start(1000);
+      overlay.classList.add("kw-rec-on");
+      go.textContent = t("recStop");
+      timeEl.textContent = t("recording") + " 0:00 / 0:" + String(MAX_SECONDS).padStart(2, "0");
+      timer = setInterval(function () {
+        var s = Math.floor((Date.now() - started) / 1000);
+        timeEl.textContent = t("recording") + " 0:" + String(Math.min(s, MAX_SECONDS)).padStart(2, "0") + " / 0:" + String(MAX_SECONDS).padStart(2, "0");
+        if (s >= MAX_SECONDS && recorder && recorder.state === "recording") recorder.stop();
+      }, 250);
+    });
+  }
+
+  function setVideo(blob, info) {
+    if (blob.size > MAX_VIDEO_BYTES) { showError(t("videoTooBig")); return; }
+    if (state.video && state.video.url) URL.revokeObjectURL(state.video.url);
+    info.blob = blob;
+    info.mime = blob.type || "video/mp4";
+    info.size = blob.size;
+    info.url = URL.createObjectURL(blob);
+    state.video = info;
+    renderVideo();
+  }
+  function videoFromFile(file, source) {
+    clearError();
+    if (!file) return;
+    if (!/^video\//.test(file.type || "")) { showError(t("videoBad")); return; }
+    var info = { source: source };
+    startLocation(info);
+    // Read the length; a file that won't load as a video is refused.
+    var probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = function () {
+      if (isFinite(probe.duration)) info.durationMs = Math.round(probe.duration * 1000);
+      URL.revokeObjectURL(probe.src);
+      setVideo(file, info);
+    };
+    probe.onerror = function () { URL.revokeObjectURL(probe.src); showError(t("videoBad")); };
+    probe.src = URL.createObjectURL(file);
+  }
+  function renderVideo() {
+    var box = $("#kw-video-chosen");
+    var v = state.video;
+    $("#kw-video-buttons").hidden = !!v;
+    box.hidden = !v;
+    box.innerHTML = "";
+    if (v) {
+      var player = document.createElement("video");
+      player.src = v.url; player.controls = true; player.playsInline = true; player.className = "kw-video-preview";
+      var label = document.createElement("p");
+      label.className = "kw-hint";
+      label.textContent = t("videoReady") + (v.durationMs ? " · " + Math.round(v.durationMs / 1000) + " s" : "") + " · " + (v.size / 1048576).toFixed(1) + " MB";
+      var again = document.createElement("button");
+      again.type = "button"; again.className = "kw-btn";
+      again.innerHTML = "<span></span>";
+      again.querySelector("span").textContent = v.source === "recorded" ? t("recAgain") : t("videoRemove");
+      again.addEventListener("click", function () {
+        URL.revokeObjectURL(v.url);
+        state.video = null;
+        renderVideo();
+        if (v.source === "recorded") openRecorder();
+      });
+      box.appendChild(player); box.appendChild(label); box.appendChild(again);
+    }
+    reportHeight();
+  }
+
+  /** After the report is saved: upload the video with its one-time token, showing progress. */
+  function uploadVideo(upload, v) {
+    var box = $("#kw-upload"), msg = $("#kw-upload-msg"), bar = $("#kw-upload-bar"), retry = $("#kw-upload-retry");
+    box.hidden = false; retry.hidden = true; bar.hidden = false; bar.value = 0;
+    msg.textContent = t("videoSending");
+    reportHeight();
+    var xhr = new XMLHttpRequest();
+    xhr.open("PUT", new URL(upload.url, CFG.endpoint).href);
+    xhr.setRequestHeader("Content-Type", v.mime);
+    xhr.setRequestHeader("X-Upload-Token", upload.token);
+    xhr.upload.onprogress = function (e) { if (e.lengthComputable) bar.value = Math.round((e.loaded / e.total) * 100); };
+    xhr.onload = function () {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        bar.value = 100; bar.hidden = true; msg.textContent = t("videoSent");
+      } else if (xhr.status === 404) {
+        bar.hidden = true; msg.textContent = t("videoFailed"); // link expired or already used: retrying won't help
+      } else { fail(); }
+      reportHeight();
+    };
+    xhr.onerror = fail;
+    xhr.send(v.blob);
+    function fail() {
+      bar.hidden = true; msg.textContent = t("videoFailed"); retry.hidden = false;
+      retry.onclick = function () { uploadVideo(upload, v); };
+      reportHeight();
+    }
+  }
+
   /* ---------- errors ---------- */
   function showError(msg, focusEl) {
     var el = $("#kw-error");
@@ -229,6 +419,11 @@
       p.started = $("#kw-started").value;
       var n = parseInt($("#kw-affected").value, 10);
       p.affected = isFinite(n) && n > 0 ? Math.min(n, 1000000) : null;
+      var v = state.video;
+      if (v && sendsMetadata()) {
+        p.video = { source: v.source, mime: v.mime, size: v.size, durationMs: v.durationMs, recordedStart: v.recordedStart,
+          recordedEnd: v.recordedEnd, sentAt: new Date().toISOString(), location: v.location };
+      }
     } else {
       p.channel = $("#kw-channel").value;
     }
@@ -271,6 +466,8 @@
       $("#kw-ref").textContent = res.ref || makeLocalRef(payload.type);
       $("#kw-done-msg").textContent = t(payload.type === "incident" ? "thanksIncident" : "thanksClaim");
       $("#kw-demo").hidden = !res.demo;
+      $("#kw-upload").hidden = true;
+      if (res.video_upload && state.video) uploadVideo(res.video_upload, state.video);
       $("#kw-form-view").hidden = true;
       $("#kw-done-view").hidden = false;
       $("#kw-done-view").focus();
@@ -286,6 +483,8 @@
   $("#kw-again").addEventListener("click", function () {
     form.reset();
     state.photos = []; state.openedAt = Date.now();
+    if (state.video && state.video.url) URL.revokeObjectURL(state.video.url);
+    state.video = null; renderVideo(); $("#kw-upload").hidden = true;
     applyLang();
     $("#kw-done-view").hidden = true;
     $("#kw-form-view").hidden = false;
@@ -297,6 +496,9 @@
   form.addEventListener("change", function (e) {
     if (e.target.name === "type") { applyType(); reportHeight(); }
   });
+  $("#kw-record").addEventListener("click", openRecorder);
+  $("#kw-video-camera").addEventListener("change", function (e) { videoFromFile(e.target.files[0], "camera_app"); e.target.value = ""; });
+  $("#kw-video-file").addEventListener("change", function (e) { videoFromFile(e.target.files[0], "upload"); e.target.value = ""; });
   ["#kw-camera", "#kw-files"].forEach(function (sel) {
     $(sel).addEventListener("change", function (e) { clearError(); addFiles(e.target.files); e.target.value = ""; });
   });

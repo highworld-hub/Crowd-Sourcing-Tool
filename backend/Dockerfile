@@ -5,8 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
-# ExifTool reads photo metadata (see app/photometa.py).
-RUN apt-get update && apt-get install -y --no-install-recommends libimage-exiftool-perl \
+# ExifTool reads photo and video metadata (app/photometa.py); FFmpeg converts videos (app/video.py).
+RUN apt-get update && apt-get install -y --no-install-recommends libimage-exiftool-perl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml ./
 COPY app ./app

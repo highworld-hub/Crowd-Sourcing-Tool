@@ -45,6 +45,37 @@ class MetaIn(BaseModel):
     embeddedOn: str = ""
 
 
+class VideoLocationIn(BaseModel):
+    """Where the phone was while filming, shared only if the reporter allowed it."""
+
+    model_config = ConfigDict(extra="ignore")
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    accuracy: float | None = Field(default=None, ge=0, le=100_000, description="metres")
+    at: datetime | None = None
+
+
+class VideoIn(BaseModel):
+    """A video that will be uploaded after the report. Times are from the reporter's phone clock."""
+
+    model_config = ConfigDict(extra="ignore")
+    source: Literal["recorded", "camera_app", "upload"]
+    mime: str = Field(max_length=80)
+    size: int = Field(gt=0)
+    durationMs: int | None = Field(default=None, ge=0)
+    recordedStart: datetime | None = None
+    recordedEnd: datetime | None = None
+    sentAt: datetime | None = None  # phone clock when Send was pressed
+    location: VideoLocationIn | None = None
+
+    @field_validator("mime")
+    @classmethod
+    def _mime(cls, v: str) -> str:
+        if not v.lower().startswith("video/"):
+            raise ValueError("must be a video type")
+        return v.lower()
+
+
 class ReportIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -56,6 +87,7 @@ class ReportIn(BaseModel):
     contact: str = ""
     consent: bool
     photos: list[PhotoIn] = Field(default_factory=list, max_length=3)
+    video: VideoIn | None = None  # incident reports only; the file follows in a second request
     meta: MetaIn = Field(default_factory=MetaIn)
     # Incident fields
     category: str | None = None
@@ -150,6 +182,7 @@ class AttachmentOut(BaseModel):
     )
     has_full_metadata: bool = Field(default=False, description="Full metadata (with GPS) can be opened")
     web_search: dict | None = Field(default=None, description="Latest reverse image search, if any")
+    frame_ms: int | None = Field(default=None, description="For a video keyframe: where in the video")
 
 
 class PhotoReadingOut(BaseModel):
@@ -185,6 +218,7 @@ class ReportSummary(BaseModel):
     lang: str
     text_preview: str
     photos: int
+    video_count: int = 0
     has_contact: bool
     created_at: datetime
 
@@ -198,6 +232,7 @@ class ReportDetail(ReportSummary):
         default=None, description="Only included when requested; every view is logged"
     )
     attachments: list[AttachmentOut]
+    videos: list[dict] = Field(default_factory=list, description="Videos, each with its keyframes")
     notes: list[NoteOut]
     updated_at: datetime
     fact_checks: list["FactCheckLinkOut"] = Field(default_factory=list)

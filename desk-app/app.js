@@ -479,7 +479,7 @@ async function renderInbox(view, params) {
         h("div", { class: "text" }, r.text_preview)),
       h("div", { class: "side" },
         h("div", {}, kindPill(r.kind), " ", statusPill(r.status)),
-        h("div", {}, [r.photos ? r.photos + (r.photos === 1 ? " photo" : " photos") : "",
+        h("div", {}, [r.photos ? r.photos + (r.photos === 1 ? " photo" : " photos") : "", r.video_count ? (r.video_count === 1 ? "video" : r.video_count + " videos") : "",
           r.has_contact ? "contact given" : "", r.affected ? r.affected + " affected" : ""].filter(Boolean).join(" · ")),
         h("div", {}, r.assigned_to ? "Assigned: " + r.assigned_to : "Unassigned")))));
 
@@ -779,7 +779,10 @@ async function renderReport(view, ref) {
       h("section", { class: "card" }, h("h2", {}, "Photos"),
         h("p", { class: "muted small" }, "The photos shown carry no location or camera data. What the original held is summarised under each photo; the full details, GPS included, open only on request and are logged. Viewing photos is logged too." +
           (session.me.claude ? " Read with Claude sends the photo and the report text (never contact details) to Anthropic." : "")),
-        photos));
+        photos),
+      r.videos && r.videos.length ? h("section", { class: "card" }, h("h2", {}, r.videos.length === 1 ? "Video from the scene" : "Videos from the scene"),
+        h("p", { class: "muted small" }, "The video shown has no location or camera data. Keyframes below get the same checks as photos. Watching is logged."),
+        r.videos.map((v) => videoBlock(v))) : null);
 
     view.replaceChildren(
       h("a", { class: "back", href: "#/reports" }, "← All reports"),
@@ -831,6 +834,105 @@ async function renderReport(view, ref) {
         : h("p", { class: "muted" }, r.kind === "claim" ? "Not fact-checked yet." : "Usually for claims. Incidents are verified on the ground."),
       h("a", { class: "btn ghost", href: "#/factchecks/new?report=" + encodeURIComponent(r.ref) }, "Start a fact-check from this report"),
       h("details", {}, h("summary", {}, "Link to an existing fact-check"), search, results));
+  }
+
+  /** One video: player, how live it is, where it was filmed, metadata findings, keyframes with photo checks. */
+  function videoBlock(v) {
+    const SOURCE = { recorded: "Recorded in the form", camera_app: "Filmed with the phone's camera app", upload: "Uploaded from the phone" };
+    const fr = v.freshness || {};
+    const mins = (s) => s < 90 ? s + " seconds" : Math.round(s / 60) + " minutes";
+    const findings = [];
+    if (v.source === "recorded" && fr.sent_after_s !== undefined) {
+      findings.push([fr.live ? "good" : "info", (fr.live ? "Live: " : "") + "sent " + mins(fr.sent_after_s) + " after filming ended."]);
+    } else if (v.source === "recorded") {
+      findings.push(["info", "Recorded in the form; the send time couldn't be checked."]);
+    } else {
+      findings.push(["info", "Not recorded in the form, so how recent it is depends on the file's own data below."]);
+    }
+    const lc = v.location_check;
+    if (lc) {
+      const acc = lc.accuracy_m ? " (within about " + lc.accuracy_m + " m)" : "";
+      if (lc.status === "matches") findings.push(["good", "Phone was in " + lc.county + " while filming, as reported" + acc + "."]);
+      else if (lc.status === "near_border") findings.push(["info", "Phone was just outside the reported county (" + lc.km_from_reported + " km)" + acc + "."]);
+      else if (lc.status === "other_county") findings.push(["warn", "Phone was in " + lc.county + ", not the reported county, while filming" + acc + "."]);
+      else findings.push(["warn", "Phone was outside Kenya while filming" + acc + "."]);
+    } else if (v.source === "recorded") {
+      findings.push(["info", "The reporter didn't share their location."]);
+    }
+    for (const f of ((v.metadata || {}).findings || [])) findings.push([f.level, f.text]);
+
+    const LEVEL = { good: "✓", warn: "!", info: "i" };
+    const status = {
+      awaiting_upload: "The video hasn't arrived yet. The reporter's upload may have failed or still be on its way.",
+      processing: "The video arrived and is being processed. Refresh in a moment.",
+      failed: "The video couldn't be processed" + (v.error ? ": " + v.error : ".")
+    }[v.status];
+
+    const player = h("div", { class: "vplayer" });
+    if (v.status === "ready") {
+      const btn = h("button", { class: "btn ghost", type: "button" }, "Play video (logged)");
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const blob = await (await api(v.url, { raw: true })).blob();
+          const u = URL.createObjectURL(blob);
+          objectUrls.push(u);
+          const video = h("video", { controls: true, playsinline: true, preload: "metadata", src: u });
+          player.replaceChildren(video);
+          video.play().catch(() => {});
+        } catch (e) {
+          if (e.status !== 401) toast(e.message, true);
+          btn.disabled = false;
+        }
+      });
+      player.append(btn);
+    }
+
+    const details = h("div", {});
+    if (v.has_location || v.has_full_metadata) {
+      const b = h("button", { class: "linkbtn", type: "button" }, "Show " + [v.has_location && "exact location", v.has_full_metadata && "all metadata"].filter(Boolean).join(" and ") + " (logged)");
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          const d = await api("/v1/desk/videos/" + encodeURIComponent(v.id) + "/details");
+          const loc = d.location;
+          const tags = Object.entries(d.exiftool || {}).sort(([x], [y]) => x.localeCompare(y));
+          b.replaceWith(h("div", { class: "fullmeta" },
+            loc ? h("p", {}, h("b", {}, "Location while filming: "), loc.lat.toFixed(5) + ", " + loc.lon.toFixed(5) + " ",
+              h("a", { href: `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=16/${loc.lat}/${loc.lon}`, target: "_blank", rel: "noopener noreferrer" }, "Open map"),
+              h("span", { class: "muted small" }, " Private: this can point to where the reporter is.")) : null,
+            tags.length ? h("details", {}, h("summary", {}, tags.length + " metadata fields"),
+              h("table", { class: "metatable" }, h("tbody", {}, tags.map(([k, val]) => h("tr", {}, h("th", {}, k), h("td", {}, typeof val === "object" ? JSON.stringify(val) : String(val))))))) : null,
+            h("p", { class: "muted small" }, "Your viewing was logged.")));
+        } catch (e) {
+          if (e.status !== 401) toast(e.message, true);
+          b.disabled = false;
+        }
+      });
+      details.append(b);
+    }
+
+    const facts = [SOURCE[v.source] || v.source,
+      v.duration_ms ? Math.round(v.duration_ms / 1000) + " s" : "",
+      v.width ? v.width + "×" + v.height : "",
+      v.size_bytes ? (v.size_bytes / 1048576).toFixed(1) + " MB" : "",
+      v.received_at ? "received " + ago(v.received_at) : ""].filter(Boolean).join(" · ");
+    return h("div", { class: "vblock" },
+      h("div", { class: "rhead" }, h("b", {}, facts),
+        v.source === "recorded" && fr.live ? pill("m-good", "Live") : v.source === "recorded" ? pill("m-unclear", "Recorded in form") : pill("m-unclear", "Not recorded live")),
+      status ? h("p", { class: v.status === "failed" ? "error" : "note-box" }, status) : null,
+      player,
+      h("ul", { class: "findings" }, findings.map(([level, text]) => h("li", { class: "f-" + level },
+        h("span", { class: "fi", "aria-hidden": "true" }, LEVEL[level] || "i"),
+        h("span", { class: "sr-only" }, level === "warn" ? "Check: " : level === "good" ? "OK: " : "Note: "), text))),
+      details,
+      v.keyframes.length ? h("details", { class: "frames", open: true },
+        h("summary", {}, v.keyframes.length + " keyframes: check them like photos (seen before, web search, Claude)"),
+        h("div", { class: "photos" }, v.keyframes.map((a) => {
+          const tile = photoTile(a);
+          tile.prepend(h("b", { class: "small" }, "At " + Math.round((a.frame_ms || 0) / 1000) + " s"));
+          return tile;
+        }))) : null);
   }
 
   function photoTile(a) {

@@ -72,7 +72,7 @@ def exiftool_available() -> bool:
     return shutil.which("exiftool") is not None
 
 
-def read_exiftool(data: bytes, suffix: str = ".jpg") -> dict:
+def read_exiftool(data: bytes, suffix: str = ".jpg", extra: tuple[str, ...] = ()) -> dict:
     """Every tag ExifTool can read, grouped by where it came from (e.g. "EXIF:Make", "GPS:GPSLatitude")."""
     if not exiftool_available():
         log.warning("exiftool is not installed; photo metadata is not being read")
@@ -82,9 +82,9 @@ def read_exiftool(data: bytes, suffix: str = ".jpg") -> dict:
         f.flush()
         try:
             out = subprocess.run(
-                ["exiftool", "-j", "-G1", "-a", "-n", "-struct", "-q", "-q", f.name],
+                ["exiftool", "-j", "-G1", "-a", "-n", "-struct", "-q", "-q", *extra, f.name],
                 capture_output=True,
-                timeout=20,
+                timeout=60,
                 check=False,
             )
         except subprocess.TimeoutExpired:
@@ -264,7 +264,14 @@ def _c2pa_summary(store: dict | None) -> dict | None:
     }
 
 
-def summarise(tags: dict, c2pa_store: dict | None, reported_county: str, received_at: datetime) -> dict:
+def summarise(
+    tags: dict,
+    c2pa_store: dict | None,
+    reported_county: str,
+    received_at: datetime,
+    *,
+    explain_missing: bool = True,
+) -> dict:
     """Plain findings for the desk. Contains no GPS coordinates."""
     make, model = _first(tags, "Make"), _first(tags, "Model")
     camera = " ".join(str(x) for x in (make, model) if x) or None
@@ -316,7 +323,7 @@ def summarise(tags: dict, c2pa_store: dict | None, reported_county: str, receive
         elif c2.get("readable"):
             by = c2.get("signed_by") or "an unknown signer"
             note("info", f"Has Content Credentials, signed by {by}.")
-    if not tags or (not camera and not taken and not has_gps):
+    if explain_missing and (not tags or (not camera and not taken and not has_gps)):
         note(
             "info",
             "No camera data. Common for screenshots and photos sent through WhatsApp or social media, "
@@ -351,3 +358,24 @@ def analyse(
     summary = summarise(tags, store, reported_county, received_at)
     full = {"exiftool": tags, "content_credentials": store}
     return summary, full
+
+
+def analyse_video(
+    data: bytes | None, reported_county: str, received_at: datetime, *, recorded_in_form: bool = False
+) -> tuple[dict | None, dict | None]:
+    """(summary, full) for a whole video file. Videos keep their dates in UTC; ExifTool is told so.
+
+    Clips recorded in the form carry no camera data by nature, so "no camera data" isn't explained for them.
+    """
+    if not data:
+        return None, None
+    if data[:4] == b"\x1a\x45\xdf\xa3":
+        suffix = ".webm"
+    elif data[4:12] == b"ftypqt  ":
+        suffix = ".mov"
+    else:
+        suffix = ".mp4"
+    tags = read_exiftool(data, suffix, ("-api", "QuickTimeUTC=1"))
+    store = read_c2pa(data, "video/mp4") if suffix == ".mp4" else None
+    summary = summarise(tags, store, reported_county, received_at, explain_missing=not recorded_in_form)
+    return summary, ({"exiftool": tags, "content_credentials": store} if tags or store else None)

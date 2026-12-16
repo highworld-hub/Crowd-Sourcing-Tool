@@ -73,6 +73,9 @@ class Report(Base):
     notes: Mapped[list["DeskNote"]] = relationship(
         back_populates="report", cascade="all, delete-orphan", order_by="DeskNote.created_at"
     )
+    videos: Mapped[list["Video"]] = relationship(
+        back_populates="report", cascade="all, delete-orphan", order_by="Video.created_at"
+    )
 
 
 class Attachment(Base):
@@ -96,9 +99,63 @@ class Attachment(Base):
     meta_summary: Mapped[dict | None] = mapped_column(JSONB)
     # Everything the original's metadata held, GPS coordinates included, encrypted with KWELI_CONTACT_KEY.
     meta_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Set for keyframes taken from a video: which video, and where in it (milliseconds).
+    video_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("videos.id", ondelete="CASCADE"), index=True
+    )
+    frame_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     report: Mapped[Report] = relationship(back_populates="attachments")
+
+
+class Video(Base):
+    """A video sent with an incident report, ideally recorded in the form at the scene.
+
+    The report is saved first; the video arrives in a second request with a one-time upload token.
+    The server then strips its metadata, converts it to MP4 for playback, and takes keyframes, which
+    are stored as attachments so they get the same checks as photos.
+    """
+
+    __tablename__ = "videos"
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('awaiting_upload','processing','ready','failed')", name="ck_videos_status"
+        ),
+        CheckConstraint("source in ('recorded','camera_app','upload')", name="ck_videos_source"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="awaiting_upload", index=True)
+    # recorded: filmed inside the form; camera_app: the phone's camera opened from the form; upload: a file.
+    source: Mapped[str] = mapped_column(String(12))
+    # What the form said about the recording (times on the reporter's phone clock, size, type).
+    declared: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # How soon after filming it was sent, worked out from the phone's own clock.
+    freshness: Mapped[dict | None] = mapped_column(JSONB)
+    # Where the phone was while filming, if the reporter allowed it: county check open, coordinates encrypted.
+    location_check: Mapped[dict | None] = mapped_column(JSONB)
+    location_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    upload_token_hash: Mapped[str | None] = mapped_column(String(64))
+    upload_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The converted video (MP4, no metadata).
+    storage_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    mime: Mapped[str | None] = mapped_column(String(40))
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    meta_summary: Mapped[dict | None] = mapped_column(JSONB)
+    meta_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    report: Mapped[Report] = relationship(back_populates="videos")
+    keyframes: Mapped[list[Attachment]] = relationship(order_by="Attachment.frame_ms", viewonly=True)
 
 
 class DeskNote(Base):
