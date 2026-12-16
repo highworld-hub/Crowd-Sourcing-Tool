@@ -117,6 +117,25 @@ Before sending, check: unverified reports are marked unverified; no disease is n
 
 **Draft with Claude** (when Claude is set up) is the alternative to the template. It reads the ticked reports, including their text and any Claude photo readings, and the approved fact-checks, then fills the empty boxes. It is told to use only that material, mark unverified reports, not name diseases or people, and name roles to contact. It can still make mistakes, so check every line. Contact details are never sent.
 
+## Videos from the scene
+
+Incident reports can include a short video, ideally **recorded inside the form** at the scene.
+
+**For the reporter.** *Record a video* opens the phone's camera in the page. They film up to 30 seconds, watch it back, and send the report. The form keeps the file small (about 0.7 MB for 10 seconds). They can tick *Share my location while filming*. If the camera can't open in the page, the phone's camera app opens instead, and they can also *Choose a video* already on the phone. The report is saved first and the video uploads after it with a progress bar, so a weak connection can lose the video but never the report. *Try again* resends it.
+
+**For the desk**, each video shows:
+
+- **How it was made:** *Recorded in the form*, *Filmed with the phone's camera app*, or *Uploaded from the phone*.
+- **Live:** for videos recorded in the form, how soon after filming it was sent (*Live* if within 15 minutes). This uses the phone's own clock for both times, so a wrong clock doesn't matter.
+- **Where:** if the reporter shared their location, whether the phone was in the county they named. The exact point opens only with **Show exact location (logged)**.
+- **The file's own data** (camera-app and uploaded videos): date, device, GPS, editing app, the same checks as photos.
+- **Keyframes:** a frame every 3 seconds (up to 10). Each gets the photo checks: *seen before*, *Search the web*, *Read with Claude*. An old video reposted as new is usually caught here.
+- **Play video (logged).** The video is converted to MP4 with all its hidden data removed; the original file is never kept.
+
+If a video hasn't arrived, the card says so; if it couldn't be processed, it says why. Videos need the Kweli Afya API on your server: while the form sends to the Google Sheet, the video option is hidden.
+
+**Embedding:** the WordPress embed (`embed.js`) lets the form use the camera, microphone and location; the browser still asks the reporter first.
+
 ## Photo metadata
 
 Phones save hidden details in each photo: camera, date and time, GPS location, editing software, and sometimes Content Credentials (C2PA). The report form copies these details from the original photo, without the picture itself, and sends them with the shrunk photo. The server reads them with ExifTool and the C2PA library when the report arrives.

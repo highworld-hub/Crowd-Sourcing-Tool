@@ -107,6 +107,18 @@ Internal briefs for the newsroom (rules in [`backend/app/leads.py`](../backend/a
 
 Report and alert details include `story_leads`.
 
+### Videos
+
+An incident report may announce a video in `POST /v1/reports` (`video`: `source` of `recorded`, `camera_app` or `upload`, plus `mime`, `size`, `durationMs`, `recordedStart`, `recordedEnd`, `sentAt` on the phone's clock, and an optional `location` the reporter chose to share). The answer then includes `video_upload: {url, token}`. Code: [`backend/app/video.py`](../backend/app/video.py).
+
+| Method | Path | What it does |
+|---|---|---|
+| `PUT` | `/v1/reports/{ref}/video` | The video file as the body, `Content-Type: video/...`, `X-Upload-Token: <token>`. One upload per token, valid for `KWELI_VIDEO_UPLOAD_HOURS` (2), up to `KWELI_MAX_VIDEO_BYTES` (60 MB). Answers 202; processing runs after. |
+| `GET` | `/v1/desk/videos/{id}` | The converted MP4 (logged as `video.viewed`) |
+| `GET` | `/v1/desk/videos/{id}/details` | The location while filming and the file's full metadata (logged) |
+
+Processing (FFmpeg and ExifTool, in the API image): read the original's metadata, convert to MP4 (H.264/AAC, at most 1280 px, no metadata, cut at `KWELI_MAX_VIDEO_SECONDS`), take a keyframe every `KWELI_KEYFRAME_EVERY_SECONDS` (3) up to `KWELI_MAX_KEYFRAMES` (10), then delete the original. Keyframes are `attachments` with `video_id` and `frame_ms`, so the photo checks work on them. Report details include `videos` (with `keyframes`); `photos` and `video_count` count them separately. Processing runs in the web process for now; move it to a job queue when volumes grow.
+
 ### Photo metadata
 
 Each photo in `POST /v1/reports` may carry `meta`: the original file's metadata sections (JPEG APP segments or PNG text, EXIF and C2PA chunks), base64, without the picture. Without it, the upload itself is read. On arrival [`backend/app/photometa.py`](../backend/app/photometa.py) runs ExifTool and c2pa-python on it and stores:
@@ -174,6 +186,7 @@ Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude":
 | `photo_readings` | Claude's readings of report photos |
 | `web_searches` | Reverse image search results for report photos |
 | `desk_sessions`, `login_handoffs`, `auth_requests` | Desk sign-in sessions (hashed), one-time sign-in codes, and sign-ins in progress |
+| `videos` | Videos from the scene: status, how live, location check (coordinates encrypted), metadata, the converted file |
 | `attachments.meta_summary`, `attachments.meta_encrypted` | Photo metadata findings, and the full metadata with GPS, encrypted |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 

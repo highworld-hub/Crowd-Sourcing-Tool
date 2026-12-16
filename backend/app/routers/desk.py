@@ -24,6 +24,7 @@ from ..models import (
     Report,
     StoryLead,
     StoryLeadReport,
+    Video,
     WebSearch,
 )
 from ..notify import notify_alert
@@ -66,7 +67,8 @@ def _summary(r: Report) -> dict:
         "affected": r.affected,
         "lang": r.lang,
         "text_preview": r.text[:160],
-        "photos": len(r.attachments),
+        "photos": sum(1 for a in r.attachments if a.video_id is None),
+        "video_count": len(r.videos),
         "has_contact": r.contact_encrypted is not None,
         "created_at": r.created_at,
     }
@@ -82,7 +84,7 @@ def _get_report(db: Session, ref: str) -> Report:
     r = db.scalar(
         select(Report)
         .where(Report.ref == ref)
-        .options(selectinload(Report.attachments), selectinload(Report.notes))
+        .options(selectinload(Report.attachments), selectinload(Report.notes), selectinload(Report.videos))
     )
     if r is None:
         raise HTTPException(404, "Report not found")
@@ -145,7 +147,7 @@ def list_reports(
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     response.headers["X-Total-Count"] = str(total)
     rows = db.scalars(
-        query.options(selectinload(Report.attachments))
+        query.options(selectinload(Report.attachments), selectinload(Report.videos))
         .order_by(Report.created_at.desc())
         .limit(limit)
         .offset(offset)
@@ -184,20 +186,24 @@ def get_report(
         if r.attachments
         else []
     )
-    attachments = []
+    attachments, frames = [], {}
     for a in r.attachments:
         seen = sorted({other_ref for h, other_ref in candidates if hamming(h, a.dhash) <= SEEN_BEFORE_BITS})
-        attachments.append(
-            AttachmentOut(
-                id=str(a.id), position=a.position, mime=a.mime, size_bytes=a.size_bytes, width=a.width,
-                height=a.height, sha256=a.sha256, dhash=a.dhash, file_date=a.file_date,
-                url=f"/v1/desk/attachments/{a.id}", seen_before=seen[:20],
-                reading=_reading_out(_latest_reading(db, a.id)),
-                metadata=a.meta_summary,
-                has_full_metadata=a.meta_encrypted is not None,
-                web_search=_search_out(_latest_search(db, a.id)),
-            )
+        out = AttachmentOut(
+            id=str(a.id), position=a.position, mime=a.mime, size_bytes=a.size_bytes, width=a.width,
+            height=a.height, sha256=a.sha256, dhash=a.dhash, file_date=a.file_date,
+            url=f"/v1/desk/attachments/{a.id}", seen_before=seen[:20],
+            reading=_reading_out(_latest_reading(db, a.id)),
+            metadata=a.meta_summary,
+            has_full_metadata=a.meta_encrypted is not None,
+            web_search=_search_out(_latest_search(db, a.id)),
+            frame_ms=a.frame_ms,
         )
+        if a.video_id is None:
+            attachments.append(out)
+        else:
+            frames.setdefault(a.video_id, []).append(out)
+    videos = [_video_out(v, sorted(frames.get(v.id, []), key=lambda f: f.frame_ms or 0)) for v in r.videos]
     return ReportDetail(
         **_summary(r),
         text=r.text,
@@ -206,6 +212,7 @@ def get_report(
         embedded_on=r.embedded_on,
         contact=contact,
         attachments=attachments,
+        videos=videos,
         notes=[NoteOut(author=n.author, body=n.body, created_at=n.created_at) for n in r.notes],
         updated_at=r.updated_at,
         alert=_alert_link(alerts.alert_for_report(db, r)),
@@ -411,6 +418,85 @@ def web_search(
     db.commit()
     db.refresh(s)
     return _search_out(s)
+
+
+def _video_out(v: Video, frames: list) -> dict:
+    return {
+        "id": str(v.id),
+        "status": v.status,
+        "source": v.source,
+        "freshness": v.freshness,
+        "location_check": v.location_check,
+        "has_location": v.location_encrypted is not None,
+        "metadata": v.meta_summary,
+        "has_full_metadata": v.meta_encrypted is not None,
+        "duration_ms": v.duration_ms or v.declared.get("durationMs"),
+        "width": v.width,
+        "height": v.height,
+        "size_bytes": v.size_bytes,
+        "recorded_end": v.declared.get("recordedEnd"),
+        "received_at": v.received_at,
+        "error": v.error if v.status == "failed" else None,
+        "url": f"/v1/desk/videos/{v.id}" if v.status == "ready" else None,
+        "keyframes": frames,
+    }
+
+
+def _get_video(db: Session, video_id: uuid.UUID) -> Video:
+    v = db.get(Video, video_id)
+    if v is None:
+        raise HTTPException(404, "Video not found")
+    return v
+
+
+@router.get("/videos/{video_id}", summary="Play a video (logged)")
+def get_video(
+    video_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    storage: Storage = Depends(get_storage),
+):
+    v = _get_video(db, video_id)
+    if v.status != "ready" or not v.storage_key:
+        raise HTTPException(409, "This video isn't ready yet")
+    data = storage.get(v.storage_key)
+    audit.record(
+        db, actor=user.label, action="video.viewed", entity_type="report", entity_id=v.report.ref,
+        video=str(v.id),
+    )
+    db.commit()
+    return Response(
+        content=data,
+        media_type="video/mp4",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get(
+    "/videos/{video_id}/details",
+    summary="Where the phone was while filming, and the video's full metadata (logged)",
+)
+def video_details(
+    video_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    cipher: ContactCipher = Depends(get_cipher),
+):
+    v = _get_video(db, video_id)
+    location = cipher.decrypt(v.location_encrypted)
+    full = cipher.decrypt(v.meta_encrypted)
+    if location is None and full is None:
+        raise HTTPException(404, "No location or metadata was kept for this video")
+    audit.record(
+        db, actor=user.label, action="video.details_viewed", entity_type="report", entity_id=v.report.ref,
+        video=str(v.id),
+    )
+    db.commit()
+    return {
+        "location": json.loads(location) if location else None,
+        "declared": v.declared,
+        **(json.loads(full) if full else {"exiftool": None, "content_credentials": None}),
+    }
 
 
 @router.get("/attachments/{attachment_id}", summary="Download a photo (logged)")

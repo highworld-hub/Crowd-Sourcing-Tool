@@ -68,7 +68,7 @@ def clean_tables():
     with get_engine().begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE desk_sessions, login_handoffs, auth_requests, "
+                "TRUNCATE videos, desk_sessions, login_handoffs, auth_requests, "
                 "story_lead_reports, story_lead_fact_checks, "
                 "story_leads, alert_reports, alerts, "
                 "fact_check_reports, fact_checks, desk_notes, attachments, "

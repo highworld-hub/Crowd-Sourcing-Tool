@@ -4,6 +4,8 @@ import base64
 import binascii
 import json
 import logging
+import os
+import tempfile
 from datetime import UTC, datetime
 from typing import NamedTuple
 
@@ -16,16 +18,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import alerts, audit, photometa
+from .. import video as video_files
 from ..config import Settings, get_settings
-from ..db import get_db
+from ..db import get_db, get_sessionmaker
 from ..images import CleanPhoto, PhotoError, clean_photo
-from ..models import Attachment, Report
+from ..models import Attachment, Report, Video
 from ..notify import notify_alert, notify_incident
 from ..ratelimit import RateLimiter, get_rate_limiter
 from ..reference import COUNTY_CODE_BY_NAME
 from ..refs import make_ref
 from ..schemas import ReportIn
-from ..security import ContactCipher, get_cipher, sender_hash
+from ..security import ContactCipher, get_cipher, hash_token, sender_hash
 from ..storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -116,7 +119,100 @@ async def create_report(
                 "text": report_in.text,
             },
         )
-    return JSONResponse({"ok": True, "ref": ref}, status_code=201)
+
+    answer = {"ok": True, "ref": ref}
+    v = report_in.video
+    if report_in.type == "incident" and v is not None and v.size <= settings.max_video_bytes:
+        token = await run_in_threadpool(_register_video, db, ref, v, cipher, settings)
+        answer["video_upload"] = {"url": f"/v1/reports/{ref}/video", "token": token}
+    return JSONResponse(answer, status_code=201)
+
+
+def _register_video(db: Session, ref: str, v, cipher: ContactCipher, settings: Settings) -> str:
+    report = db.scalar(select(Report).where(Report.ref == ref))
+    _video, token = video_files.register(db, report, v, cipher, settings)
+    audit.record(
+        db, actor="public", action="video.announced", entity_type="report", entity_id=ref, source=v.source
+    )
+    db.commit()
+    return token
+
+
+@router.put("/v1/reports/{ref}/video", summary="Upload the video announced with a report (one-time token)")
+async def upload_video(
+    ref: str,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+    storage: Storage = Depends(get_storage),
+    cipher: ContactCipher = Depends(get_cipher),
+):
+    token = request.headers.get("x-upload-token", "")
+    client = request.client.host if request.client else None
+    sender = sender_hash(client, settings.ip_hash_salt)
+    if sender and not limiter.hit(f"v:{sender}", settings.rate_limit_per_minute):
+        return _error(429, "busy")
+    if not (request.headers.get("content-type") or "").lower().startswith("video/"):
+        return _error(415, "not_video")
+
+    video = await run_in_threadpool(_video_for_token, db, ref, token)
+    if video is None:
+        return _error(404, "no_upload")
+
+    # Stream to a temporary file, stopping at the size limit.
+    fd, path = tempfile.mkstemp(prefix="kweli-upload-", suffix=".bin")
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > settings.max_video_bytes:
+                    raise ValueError("too_large")
+                f.write(chunk)
+    except ValueError:
+        os.remove(path)
+        return _error(413, "too_large")
+    except Exception:  # the connection dropped mid-upload: the reporter can try again
+        os.remove(path)
+        return _error(400, "incomplete")
+    if size == 0:
+        os.remove(path)
+        return _error(400, "empty")
+
+    await run_in_threadpool(_mark_received, db, video.id, ref, size)
+    background.add_task(_process_in_background, video.id, path, storage, cipher, settings)
+    return JSONResponse({"ok": True, "status": "processing"}, status_code=202)
+
+
+def _video_for_token(db: Session, ref: str, token: str) -> Video | None:
+    if not token:
+        return None
+    video = db.scalar(
+        select(Video).join(Report, Video.report_id == Report.id).where(
+            Report.ref == ref, Video.upload_token_hash == hash_token(token)
+        )
+    )
+    if video is None or video.status != "awaiting_upload":
+        return None
+    if video.upload_expires_at is None or video.upload_expires_at < datetime.now(UTC):
+        return None
+    return video
+
+
+def _mark_received(db: Session, video_id, ref: str, size: int) -> None:
+    video = db.get(Video, video_id)
+    video.status = "processing"
+    video.upload_token_hash = None  # one upload per token
+    video.received_at = datetime.now(UTC)
+    audit.record(db, actor="public", action="video.received", entity_type="report", entity_id=ref, bytes=size)
+    db.commit()
+
+
+def _process_in_background(video_id, path: str, storage: Storage, cipher: ContactCipher, settings: Settings):
+    with get_sessionmaker()() as db:
+        video_files.process(db, video_id, path, storage, cipher, settings)
 
 
 def _save(

@@ -25,6 +25,9 @@
     frame.title = host.getAttribute("data-title") || "Kweli Afya health report form";
     frame.loading = "lazy";
     frame.referrerPolicy = "strict-origin-when-cross-origin";
+    // Lets the form record a video from the scene and, if the reporter agrees, share their location.
+    // The browser still asks the reporter before using any of them.
+    frame.allow = "camera; microphone; geolocation";
     frame.style.cssText = "display:block;width:100%;max-width:760px;min-height:900px;border:0;margin:0 auto;";
     host.appendChild(frame);
 

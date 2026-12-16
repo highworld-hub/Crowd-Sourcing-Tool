@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     max_photo_bytes: int = 4 * 1024 * 1024
     max_photo_edge: int = 4000
 
+    # Videos from the scene (incident reports). Uploaded after the report, with a one-time token.
+    max_video_bytes: int = 60 * 1024 * 1024
+    max_video_seconds: int = 90  # longer videos are cut to this length
+    video_upload_hours: int = 2  # how long the upload link stays valid
+    keyframe_every_seconds: int = 3
+    max_keyframes: int = 10
+
     # Optional email to the desk for new incident reports (no contact details are included).
     smtp_host: str | None = None
     smtp_port: int = 587
