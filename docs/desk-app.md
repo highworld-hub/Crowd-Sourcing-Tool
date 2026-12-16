@@ -180,6 +180,28 @@ Results are saved with the photo, so each photo is only searched (and paid for) 
 
 **Turning it on:** in Google Cloud, create a project, turn on the **Cloud Vision API** and billing, and create an **API key restricted to the Cloud Vision API**. Put it in `.env` as `KWELI_GOOGLE_VISION_API_KEY=...` and restart the API (`docker compose up -d api`). Set a budget alert in Google Cloud Billing. Google gives a free monthly allowance and then charges per search; check the current Cloud Vision pricing. Without a key, the button doesn't appear.
 
+## AI-generated image check
+
+**Check for AI** (under each photo and video keyframe) sends the picture to Hive's detector and shows:
+
+- how likely it is to be AI-generated, worded as *Very likely*, *Possibly*, *Unclear* or *Likely not*
+- which generator it looks most like (for example Midjourney or DALL·E), when Hive is at least 30% sure
+- a deepfake score for faces
+
+It is **one signal, not proof**. Detectors make mistakes both ways, especially on pictures sent through WhatsApp or screenshotted. Weigh it with the metadata, reverse image search and Claude's reading. Results are saved, so each picture is checked (and paid for) once; **Check again** runs a fresh check. Each check is logged. Only the cleaned picture is sent: no metadata, report text or contact details.
+
+**Turning it on:** create a Hive account at thehive.ai, create a project with **AI-generated image and video detection**, copy its **API key** into `.env` as `KWELI_HIVE_API_KEY=...`, and restart the API. Ask Hive about NGO or newsroom pricing.
+
+## Voice notes and transcripts
+
+Any report (incident or claim) can include a **voice note** of up to 60 seconds, for people who would rather speak than type. *Record a voice note* uses the phone's microphone inside the form (about 4 KB a second); *Choose a recording* takes an existing audio file. Like videos, it uploads after the report is saved, and only when the form sends to the Kweli Afya API.
+
+**What is said** in every voice note and video is written down automatically on our own server (faster-whisper, an open Whisper model): nothing is sent elsewhere. The desk sees the transcript, its language, and the timings, and can search reports by what was said. Claude story-lead drafts use it too.
+
+The transcript follows the language the reporter chose for the form (English or Kiswahili), unless the recording is clearly in the other one. In testing, the automatic language guess on its own sometimes mistook Kiswahili for another language entirely. Kiswahili is less accurate than English: names, places and some words come out misspelt. **Listen before quoting a transcript.**
+
+**Settings:** `KWELI_TRANSCRIPTION=off` switches it off. `KWELI_WHISPER_MODEL=small` (default) works on an ordinary server; `medium` is noticeably better for Kiswahili but needs about 3 GB of memory and is slower. The model is downloaded once, on first use (small: about 470 MB), into the `models` volume.
+
 ## Claude photo reading
 
 On a report with photos, **Read with Claude** asks Claude (Opus 5.5) to describe the photo for the desk:

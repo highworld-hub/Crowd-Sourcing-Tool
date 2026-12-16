@@ -286,6 +286,13 @@ def claude_material(lead: StoryLead, readings: dict) -> str:
             reading = readings.get(a.id)
             if reading:
                 parts.append(f"Photo {a.position + 1}, as read by Claude: {reading.get('description', '')}")
+        for v in r.videos:
+            if v.transcript_status == "done" and (v.transcript or {}).get("text"):
+                what = "voice note" if v.kind == "audio" else "video"
+                parts.append(
+                    f"What is said in the {what} (automatic transcript, may contain errors): "
+                    + v.transcript["text"]
+                )
     for f in lead.fact_checks:
         parts += [
             "",

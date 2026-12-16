@@ -72,8 +72,9 @@ class VideoIn(BaseModel):
     @field_validator("mime")
     @classmethod
     def _mime(cls, v: str) -> str:
-        if not v.lower().startswith("video/"):
-            raise ValueError("must be a video type")
+        if not v.lower().startswith(("video/", "audio/")):
+            raise ValueError("must be a video or audio type")
+
         return v.lower()
 
 
@@ -89,6 +90,7 @@ class ReportIn(BaseModel):
     consent: bool
     photos: list[PhotoIn] = Field(default_factory=list, max_length=3)
     video: VideoIn | None = None  # incident reports only; the file follows in a second request
+    voice: VideoIn | None = None  # a voice note, any report; the file follows in a second request
     meta: MetaIn = Field(default_factory=MetaIn)
     # Incident fields
     category: str | None = None
@@ -194,6 +196,7 @@ class AttachmentOut(BaseModel):
     )
     has_full_metadata: bool = Field(default=False, description="Full metadata (with GPS) can be opened")
     web_search: dict | None = Field(default=None, description="Latest reverse image search, if any")
+    ai_check: dict | None = Field(default=None, description="Latest AI-generated image check, if any")
     frame_ms: int | None = Field(default=None, description="For a video keyframe: where in the video")
 
 
@@ -291,6 +294,8 @@ class DeskMe(BaseModel):
     editors: list[str] = Field(default_factory=list, description="Desk users who approve fact-checks")
     claude: bool = Field(default=False, description="Whether Claude photo reading and drafting are set up")
     web_search: bool = Field(default=False, description="Whether reverse image search is set up")
+    ai_check: bool = Field(default=False, description="Whether the AI-generated image check is set up")
+    transcription: bool = Field(default=False, description="Whether recordings are transcribed")
     name: str | None = Field(default=None, description="Display name from Microsoft sign-in")
     method: str = Field(default="code", description="microsoft or code")
 
@@ -560,7 +565,14 @@ class LeadUpdate(BaseModel):
     photo_note: str | None = Field(default=None, max_length=1000)
 
     @field_validator(
-        "title", "summary", "known", "unknown", "reporter_followup", "angles", "advice", "photo_note",
+        "title",
+        "summary",
+        "known",
+        "unknown",
+        "reporter_followup",
+        "angles",
+        "advice",
+        "photo_note",
         mode="before",
     )
     @classmethod

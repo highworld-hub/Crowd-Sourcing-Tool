@@ -25,6 +25,7 @@ os.environ.update(
         "KWELI_ALLOWED_ORIGINS": '["https://highworld-hub.github.io"]',
         "KWELI_RATE_LIMIT_PER_MINUTE": "1000",
         "KWELI_GLOBAL_RATE_LIMIT_PER_MINUTE": "10000",
+        "KWELI_TRANSCRIPTION": "off",  # tests never download the speech model; see test_media_checks.py
     }
 )
 os.environ.pop("KWELI_REDIS_URL", None)

@@ -121,18 +121,28 @@ async def create_report(
         )
 
     answer = {"ok": True, "ref": ref}
-    v = report_in.video
-    if report_in.type == "incident" and v is not None and v.size <= settings.max_video_bytes:
-        token = await run_in_threadpool(_register_video, db, ref, v, cipher, settings)
-        answer["video_upload"] = {"url": f"/v1/reports/{ref}/video", "token": token}
+    for field, kind in (("video", "video"), ("voice", "audio")):
+        rec = getattr(report_in, field)
+        if rec is None or rec.size > settings.max_video_bytes:
+            continue
+        if kind == "video" and report_in.type != "incident":
+            continue  # videos from the scene are for incident reports
+        token = await run_in_threadpool(_register_video, db, ref, rec, kind, cipher, settings)
+        answer[f"{field}_upload"] = {"url": f"/v1/reports/{ref}/video", "token": token}
     return JSONResponse(answer, status_code=201)
 
 
-def _register_video(db: Session, ref: str, v, cipher: ContactCipher, settings: Settings) -> str:
+def _register_video(db: Session, ref: str, v, kind: str, cipher: ContactCipher, settings: Settings) -> str:
     report = db.scalar(select(Report).where(Report.ref == ref))
-    _video, token = video_files.register(db, report, v, cipher, settings)
+    _video, token = video_files.register(db, report, v, cipher, settings, kind=kind)
     audit.record(
-        db, actor="public", action="video.announced", entity_type="report", entity_id=ref, source=v.source
+        db,
+        actor="public",
+        action="video.announced",
+        entity_type="report",
+        entity_id=ref,
+        source=v.source,
+        kind=kind,
     )
     db.commit()
     return token
@@ -154,7 +164,7 @@ async def upload_video(
     sender = sender_hash(client, settings.ip_hash_salt)
     if sender and not limiter.hit(f"v:{sender}", settings.rate_limit_per_minute):
         return _error(429, "busy")
-    if not (request.headers.get("content-type") or "").lower().startswith("video/"):
+    if not (request.headers.get("content-type") or "").lower().startswith(("video/", "audio/")):
         return _error(415, "not_video")
 
     video = await run_in_threadpool(_video_for_token, db, ref, token)
@@ -190,9 +200,9 @@ def _video_for_token(db: Session, ref: str, token: str) -> Video | None:
     if not token:
         return None
     video = db.scalar(
-        select(Video).join(Report, Video.report_id == Report.id).where(
-            Report.ref == ref, Video.upload_token_hash == hash_token(token)
-        )
+        select(Video)
+        .join(Report, Video.report_id == Report.id)
+        .where(Report.ref == ref, Video.upload_token_hash == hash_token(token))
     )
     if video is None or video.status != "awaiting_upload":
         return None
@@ -270,8 +280,14 @@ def _save(
             db.add(report)
             db.flush()
             audit.record(
-                db, actor="public", action="report.created", entity_type="report", entity_id=ref,
-                kind=r.type, county=r.county, photos=len(photos),
+                db,
+                actor="public",
+                action="report.created",
+                entity_type="report",
+                entity_id=ref,
+                kind=r.type,
+                county=r.county,
+                photos=len(photos),
             )
             alert_change = alerts.place_report(db, report)
             db.commit()

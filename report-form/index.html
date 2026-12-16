@@ -114,6 +114,17 @@
           <p class="kw-hint" data-i18n="videoHint"></p>
         </div>
 
+        <!-- Voice note: any report type, and only when sending to the Kweli Afya API. -->
+        <div class="kw-field" id="kw-voice-field" data-needs-api hidden>
+          <span class="kw-label" id="kw-voice-label" data-i18n="voice"></span>
+          <div class="kw-capture" role="group" aria-labelledby="kw-voice-label" id="kw-voice-buttons">
+            <button type="button" class="kw-btn" id="kw-voice-record"><span data-i18n="recordVoice"></span></button>
+            <label class="kw-btn"><input type="file" id="kw-voice-file" accept="audio/*"><span data-i18n="chooseAudio"></span></label>
+          </div>
+          <div id="kw-voice-chosen" hidden></div>
+          <p class="kw-hint" data-i18n="voiceHint"></p>
+        </div>
+
         <div class="kw-field">
           <label class="kw-label" for="kw-contact" data-i18n="contact"></label>
           <input type="text" id="kw-contact" name="contact" maxlength="120" autocomplete="off" aria-describedby="kw-contact-hint">

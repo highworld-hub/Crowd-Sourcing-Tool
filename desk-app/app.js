@@ -484,7 +484,7 @@ async function renderInbox(view, params) {
         h("div", { class: "text" }, r.text_preview)),
       h("div", { class: "side" },
         h("div", {}, kindPill(r.kind), " ", statusPill(r.status)),
-        h("div", {}, [r.photos ? r.photos + (r.photos === 1 ? " photo" : " photos") : "", r.video_count ? (r.video_count === 1 ? "video" : r.video_count + " videos") : "",
+        h("div", {}, [r.photos ? r.photos + (r.photos === 1 ? " photo" : " photos") : "", r.video_count ? (r.video_count === 1 ? "1 recording" : r.video_count + " recordings") : "",
           r.has_contact ? "contact given" : "", r.affected ? r.affected + " affected" : ""].filter(Boolean).join(" · ")),
         h("div", {}, r.assigned_to ? "Assigned: " + r.assigned_to : "Unassigned")))));
 
@@ -786,9 +786,12 @@ async function renderReport(view, ref) {
         h("p", { class: "muted small" }, "The photos shown carry no location or camera data. What the original held is summarised under each photo; the full details, GPS included, open only on request and are logged. Viewing photos is logged too." +
           (session.me.claude ? " Read with Claude sends the photo and the report text (never contact details) to Anthropic." : "")),
         photos),
-      r.videos && r.videos.length ? h("section", { class: "card" }, h("h2", {}, r.videos.length === 1 ? "Video from the scene" : "Videos from the scene"),
+      (r.videos || []).some((v) => v.kind !== "audio") ? h("section", { class: "card" }, h("h2", {}, "Video from the scene"),
         h("p", { class: "muted small" }, "The video shown has no location or camera data. Keyframes below get the same checks as photos. Watching is logged."),
-        r.videos.map((v) => videoBlock(v))) : null);
+        r.videos.filter((v) => v.kind !== "audio").map((v) => videoBlock(v))) : null,
+      (r.videos || []).some((v) => v.kind === "audio") ? h("section", { class: "card" }, h("h2", {}, "Voice note"),
+        h("p", { class: "muted small" }, "What the reporter said, with an automatic transcript. Listening is logged."),
+        r.videos.filter((v) => v.kind === "audio").map((v) => videoBlock(v))) : null);
 
     view.replaceChildren(
       h("a", { class: "back", href: "#/reports" }, "← All reports"),
@@ -860,14 +863,38 @@ async function renderReport(view, ref) {
         ". Link them to the same fact-check.") : null);
   }
 
+  /** What is said in a video or voice note: the automatic transcript, with timings. */
+  function transcriptBox(v) {
+    const LANGS = { en: "English", sw: "Kiswahili" };
+    if (v.transcript_status === "pending") {
+      return h("p", { class: "muted small" }, "Writing down what's said… Refresh in a minute.");
+    }
+    if (v.transcript_status === "failed") {
+      return h("p", { class: "muted small" }, "What's said couldn't be written down automatically. Listen to it instead.");
+    }
+    if (v.transcript_status !== "done" || !v.transcript) return null;
+    const tr = v.transcript;
+    const at = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+    return h("div", { class: "transcript" },
+      h("div", { class: "rhead" }, h("b", {}, "What is said"), pill("", LANGS[tr.language] || tr.language)),
+      tr.text ? h("blockquote", {}, tr.text) : h("p", { class: "muted" }, "No speech was heard."),
+      tr.segments && tr.segments.length > 1 ? h("details", {}, h("summary", {}, "With timings"),
+        h("ul", { class: "segments" }, tr.segments.map((s) => h("li", {}, h("span", { class: "muted small" }, at(s.start) + " "), s.text)))) : null,
+      h("p", { class: "muted small" }, "Automatic transcript (" + tr.model + "), made on our own server. It can mishear names, places and " +
+        "Kiswahili words: listen before quoting it."));
+  }
+
   /** One video: player, how live it is, where it was filmed, metadata findings, keyframes with photo checks. */
   function videoBlock(v) {
-    const SOURCE = { recorded: "Recorded in the form", camera_app: "Filmed with the phone's camera app", upload: "Uploaded from the phone" };
+    const audio = v.kind === "audio", noun = audio ? "voice note" : "video", doing = audio ? "recording" : "filming";
+    const SOURCE = audio
+      ? { recorded: "Recorded in the form", upload: "Uploaded from the phone", camera_app: "Recorded with the phone" }
+      : { recorded: "Recorded in the form", camera_app: "Filmed with the phone's camera app", upload: "Uploaded from the phone" };
     const fr = v.freshness || {};
     const mins = (s) => s < 90 ? s + " seconds" : Math.round(s / 60) + " minutes";
     const findings = [];
     if (v.source === "recorded" && fr.sent_after_s !== undefined) {
-      findings.push([fr.live ? "good" : "info", (fr.live ? "Live: " : "") + "sent " + mins(fr.sent_after_s) + " after filming ended."]);
+      findings.push([fr.live ? "good" : "info", (fr.live ? "Live: " : "") + "sent " + mins(fr.sent_after_s) + " after " + doing + " ended."]);
     } else if (v.source === "recorded") {
       findings.push(["info", "Recorded in the form; the send time couldn't be checked."]);
     } else {
@@ -880,28 +907,28 @@ async function renderReport(view, ref) {
       else if (lc.status === "near_border") findings.push(["info", "Phone was just outside the reported county (" + lc.km_from_reported + " km)" + acc + "."]);
       else if (lc.status === "other_county") findings.push(["warn", "Phone was in " + lc.county + ", not the reported county, while filming" + acc + "."]);
       else findings.push(["warn", "Phone was outside Kenya while filming" + acc + "."]);
-    } else if (v.source === "recorded") {
+    } else if (v.source === "recorded" && !audio) {
       findings.push(["info", "The reporter didn't share their location."]);
     }
     for (const f of ((v.metadata || {}).findings || [])) findings.push([f.level, f.text]);
 
     const LEVEL = { good: "✓", warn: "!", info: "i" };
     const status = {
-      awaiting_upload: "The video hasn't arrived yet. The reporter's upload may have failed or still be on its way.",
-      processing: "The video arrived and is being processed. Refresh in a moment.",
-      failed: "The video couldn't be processed" + (v.error ? ": " + v.error : ".")
+      awaiting_upload: "The " + noun + " hasn't arrived yet. The reporter's upload may have failed or still be on its way.",
+      processing: "The " + noun + " arrived and is being processed. Refresh in a moment.",
+      failed: "The " + noun + " couldn't be processed" + (v.error ? ": " + v.error : ".")
     }[v.status];
 
     const player = h("div", { class: "vplayer" });
     if (v.status === "ready") {
-      const btn = h("button", { class: "btn ghost", type: "button" }, "Play video (logged)");
+      const btn = h("button", { class: "btn ghost", type: "button" }, "Play " + noun + " (logged)");
       btn.addEventListener("click", async () => {
         btn.disabled = true;
         try {
           const blob = await (await api(v.url, { raw: true })).blob();
           const u = URL.createObjectURL(blob);
           objectUrls.push(u);
-          const video = h("video", { controls: true, playsinline: true, preload: "metadata", src: u });
+          const video = h(audio ? "audio" : "video", { controls: true, playsinline: true, preload: "metadata", src: u });
           player.replaceChildren(video);
           video.play().catch(() => {});
         } catch (e) {
@@ -939,7 +966,7 @@ async function renderReport(view, ref) {
     const facts = [SOURCE[v.source] || v.source,
       v.duration_ms ? Math.round(v.duration_ms / 1000) + " s" : "",
       v.width ? v.width + "×" + v.height : "",
-      v.size_bytes ? (v.size_bytes / 1048576).toFixed(1) + " MB" : "",
+      v.size_bytes ? (v.size_bytes < 1048576 ? Math.max(1, Math.round(v.size_bytes / 1024)) + " KB" : (v.size_bytes / 1048576).toFixed(1) + " MB") : "",
       v.received_at ? "received " + ago(v.received_at) : ""].filter(Boolean).join(" · ");
     return h("div", { class: "vblock" },
       h("div", { class: "rhead" }, h("b", {}, facts),
@@ -950,6 +977,7 @@ async function renderReport(view, ref) {
         h("span", { class: "fi", "aria-hidden": "true" }, LEVEL[level] || "i"),
         h("span", { class: "sr-only" }, level === "warn" ? "Check: " : level === "good" ? "OK: " : "Note: "), text))),
       details,
+      transcriptBox(v),
       v.keyframes.length ? h("details", { class: "frames", open: true },
         h("summary", {}, v.keyframes.length + " keyframes: check them like photos (seen before, web search, Claude)"),
         h("div", { class: "photos" }, v.keyframes.map((a) => {
@@ -975,7 +1003,47 @@ async function renderReport(view, ref) {
         : null,
       metaBox(a),
       webBox(a),
+      aiBox(a),
       readingBox(a));
+  }
+
+  /** Hive's AI-generated image check: one signal, never a verdict. */
+  function aiBox(a) {
+    const box = h("div", { class: "websearch" });
+    const run = async (again) => {
+      box.replaceChildren(h("p", { class: "muted small", role: "status" }, "Checking whether the picture looks AI-generated…"));
+      try {
+        a.ai_check = await api("/v1/desk/attachments/" + encodeURIComponent(a.id) + "/ai-check" + (again ? "?again=true" : ""), { method: "POST" });
+        draw();
+      } catch (e) {
+        if (e.status !== 401) box.replaceChildren(h("p", { class: "error" }, e.message), askBtn());
+      }
+    };
+    const askBtn = () => h("button", { class: "btn ghost small", type: "button", onclick: () => run(false) }, "Check for AI");
+    const pct = (x) => Math.round(x * 100) + "%";
+    function draw() {
+      const c = a.ai_check;
+      if (!c) {
+        box.replaceChildren(...(session.me.ai_check ? [askBtn(),
+          h("p", { class: "muted small" }, "Sends the picture (without its metadata) to Hive's AI-image detector.")] : []));
+        return;
+      }
+      const ai = c.ai_generated;
+      const [cls, words] = ai >= 0.9 ? ["m-bad", "Very likely AI-generated"] : ai >= 0.6 ? ["m-bad", "Possibly AI-generated"]
+        : ai > 0.2 ? ["m-unclear", "Unclear"] : ["m-good", "Likely not AI-generated"];
+      box.replaceChildren(...[
+        h("div", { class: "rhead" }, h("b", {}, "AI check"), pill(cls, words)),
+        h("p", {}, "AI-generated: " + pct(ai) +
+          (c.likely_source ? " · looks most like " + c.likely_source.name + " (" + pct(c.likely_source.score) + ")" : "") +
+          (c.deepfake !== null && c.deepfake !== undefined ? " · deepfake (faces): " + pct(c.deepfake) : "")),
+        c.inconclusive ? h("p", { class: "muted small" }, "Hive marked this inconclusive.") : null,
+        h("p", { class: "muted small" }, "One signal, not proof. Detectors make mistakes both ways, especially with photos sent through WhatsApp or screenshots. Weigh it with the other checks."),
+        h("p", { class: "muted small" }, "Checked by " + c.checked_by + " · " + fullDate(c.checked_at) + ". ",
+          session.me.ai_check ? h("button", { class: "linkbtn", type: "button", onclick: () => run(true) }, "Check again") : null)
+      ].filter(Boolean));
+    }
+    draw();
+    return box;
   }
 
   /** Reverse image search: where else this picture appears online. */

@@ -9,11 +9,13 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import alerts, audit
+from ..aicheck import Hive, get_hive, require_hive
 from ..claude import Claude, get_claude, require_claude
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import hamming
 from ..models import (
+    AiCheck,
     Alert,
     Attachment,
     County,
@@ -117,6 +119,8 @@ def me(user: DeskUser = Depends(require_desk_user), settings: Settings = Depends
         editors=sorted(settings.desk_editors),
         claude=bool(settings.anthropic_api_key),
         web_search=bool(settings.google_vision_api_key),
+        ai_check=bool(settings.hive_api_key),
+        transcription=settings.transcription != "off",
     )
 
 
@@ -159,6 +163,7 @@ def list_reports(
                 Report.place.ilike(like),
                 Report.text.ilike(like),
                 Report.link.ilike(like),
+                Report.id.in_(select(Video.report_id).where(Video.transcript["text"].astext.ilike(like))),
             )
         )
     if since:
@@ -166,12 +171,16 @@ def list_reports(
 
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     response.headers["X-Total-Count"] = str(total)
-    rows = db.scalars(
-        query.options(selectinload(Report.attachments), selectinload(Report.videos))
-        .order_by(Report.created_at.desc())
-        .limit(limit)
-        .offset(offset)
-    ).unique().all()
+    rows = (
+        db.scalars(
+            query.options(selectinload(Report.attachments), selectinload(Report.videos))
+            .order_by(Report.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        .unique()
+        .all()
+    )
     return [_summary(r) for r in rows]
 
 
@@ -210,13 +219,22 @@ def get_report(
     for a in r.attachments:
         seen = sorted({other_ref for h, other_ref in candidates if hamming(h, a.dhash) <= SEEN_BEFORE_BITS})
         out = AttachmentOut(
-            id=str(a.id), position=a.position, mime=a.mime, size_bytes=a.size_bytes, width=a.width,
-            height=a.height, sha256=a.sha256, dhash=a.dhash, file_date=a.file_date,
-            url=f"/v1/desk/attachments/{a.id}", seen_before=seen[:20],
+            id=str(a.id),
+            position=a.position,
+            mime=a.mime,
+            size_bytes=a.size_bytes,
+            width=a.width,
+            height=a.height,
+            sha256=a.sha256,
+            dhash=a.dhash,
+            file_date=a.file_date,
+            url=f"/v1/desk/attachments/{a.id}",
+            seen_before=seen[:20],
             reading=_reading_out(_latest_reading(db, a.id)),
             metadata=a.meta_summary,
             has_full_metadata=a.meta_encrypted is not None,
             web_search=_search_out(_latest_search(db, a.id)),
+            ai_check=_ai_check_out(_latest_ai_check(db, a.id)),
             frame_ms=a.frame_ms,
         )
         if a.video_id is None:
@@ -283,14 +301,24 @@ def update_report(
             raise HTTPException(422, "assigned_to must be a desk user")
         if new_assignee != r.assigned_to:
             audit.record(
-                db, actor=user.label, action="report.assigned", entity_type="report", entity_id=r.ref,
-                old=r.assigned_to, new=new_assignee,
+                db,
+                actor=user.label,
+                action="report.assigned",
+                entity_type="report",
+                entity_id=r.ref,
+                old=r.assigned_to,
+                new=new_assignee,
             )
             r.assigned_to = new_assignee
     if change.status and change.status != r.status:
         audit.record(
-            db, actor=user.label, action="report.status_changed", entity_type="report", entity_id=r.ref,
-            old=r.status, new=change.status,
+            db,
+            actor=user.label,
+            action="report.status_changed",
+            entity_type="report",
+            entity_id=r.ref,
+            old=r.status,
+            new=change.status,
         )
         r.status = change.status
         # Confirming a report, or marking it a false alarm, can change its alert's severity.
@@ -354,8 +382,12 @@ def photo_metadata(
     if full is None:
         raise HTTPException(404, "No metadata was kept for this photo")
     audit.record(
-        db, actor=user.label, action="attachment.metadata_viewed", entity_type="report",
-        entity_id=a.report.ref, attachment=str(a.id),
+        db,
+        actor=user.label,
+        action="attachment.metadata_viewed",
+        entity_type="report",
+        entity_id=a.report.ref,
+        attachment=str(a.id),
     )
     db.commit()
     return {"summary": a.meta_summary, **json.loads(full)}
@@ -387,9 +419,13 @@ def read_photo(
     )
     db.add(p)
     audit.record(
-        db, actor=user.label, action="attachment.read_by_claude", entity_type="report",
+        db,
+        actor=user.label,
+        action="attachment.read_by_claude",
+        entity_type="report",
         entity_id=a.report.ref,
-        attachment=str(a.id), model=helper.model,
+        attachment=str(a.id),
+        model=helper.model,
     )
     db.commit()
     db.refresh(p)
@@ -409,6 +445,57 @@ def _search_out(s: WebSearch | None) -> dict | None:
     if s is None:
         return None
     return {**s.result, "provider": s.provider, "searched_by": s.created_by, "searched_at": s.created_at}
+
+
+@router.post(
+    "/attachments/{attachment_id}/ai-check",
+    summary="Check whether a photo or keyframe looks AI-generated (Hive; logged; reused unless again=true)",
+)
+def ai_check(
+    attachment_id: uuid.UUID,
+    again: bool = Query(False),
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    storage: Storage = Depends(get_storage),
+    hive: Hive | None = Depends(get_hive),
+):
+    a = db.get(Attachment, attachment_id)
+    if a is None:
+        raise HTTPException(404, "Photo not found")
+    existing = _latest_ai_check(db, a.id)
+    if existing is not None and not again:
+        return _ai_check_out(existing)
+    helper = require_hive(hive)
+    result = helper.check(storage.get(a.storage_key))  # the cleaned picture: no metadata
+    c = AiCheck(attachment_id=a.id, provider=helper.provider, result=result, created_by=user.label)
+    db.add(c)
+    audit.record(
+        db,
+        actor=user.label,
+        action="attachment.ai_checked",
+        entity_type="report",
+        entity_id=a.report.ref,
+        attachment=str(a.id),
+        ai_generated=result["ai_generated"],
+    )
+    db.commit()
+    db.refresh(c)
+    return _ai_check_out(c)
+
+
+def _latest_ai_check(db: Session, attachment_id: uuid.UUID) -> AiCheck | None:
+    return db.scalar(
+        select(AiCheck)
+        .where(AiCheck.attachment_id == attachment_id)
+        .order_by(AiCheck.created_at.desc())
+        .limit(1)
+    )
+
+
+def _ai_check_out(c: AiCheck | None) -> dict | None:
+    if c is None:
+        return None
+    return {**c.result, "provider": c.provider, "checked_by": c.created_by, "checked_at": c.created_at}
 
 
 @router.post(
@@ -434,8 +521,13 @@ def web_search(
     s = WebSearch(attachment_id=a.id, provider=helper.provider, result=result, created_by=user.label)
     db.add(s)
     audit.record(
-        db, actor=user.label, action="attachment.web_searched", entity_type="report", entity_id=a.report.ref,
-        attachment=str(a.id), pages=result["pages_total"],
+        db,
+        actor=user.label,
+        action="attachment.web_searched",
+        entity_type="report",
+        entity_id=a.report.ref,
+        attachment=str(a.id),
+        pages=result["pages_total"],
     )
     db.commit()
     db.refresh(s)
@@ -446,6 +538,9 @@ def _video_out(v: Video, frames: list) -> dict:
     return {
         "id": str(v.id),
         "status": v.status,
+        "kind": v.kind,
+        "transcript_status": v.transcript_status,
+        "transcript": v.transcript if v.transcript_status == "done" else None,
         "source": v.source,
         "freshness": v.freshness,
         "location_check": v.location_check,
@@ -483,13 +578,17 @@ def get_video(
         raise HTTPException(409, "This video isn't ready yet")
     data = storage.get(v.storage_key)
     audit.record(
-        db, actor=user.label, action="video.viewed", entity_type="report", entity_id=v.report.ref,
+        db,
+        actor=user.label,
+        action="video.viewed",
+        entity_type="report",
+        entity_id=v.report.ref,
         video=str(v.id),
     )
     db.commit()
     return Response(
         content=data,
-        media_type="video/mp4",
+        media_type=v.mime or "video/mp4",
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
@@ -510,7 +609,11 @@ def video_details(
     if location is None and full is None:
         raise HTTPException(404, "No location or metadata was kept for this video")
     audit.record(
-        db, actor=user.label, action="video.details_viewed", entity_type="report", entity_id=v.report.ref,
+        db,
+        actor=user.label,
+        action="video.details_viewed",
+        entity_type="report",
+        entity_id=v.report.ref,
         video=str(v.id),
     )
     db.commit()
@@ -533,7 +636,11 @@ def get_attachment(
         raise HTTPException(404, "Photo not found")
     data = storage.get(a.storage_key)
     audit.record(
-        db, actor=user.label, action="attachment.viewed", entity_type="attachment", entity_id=str(a.id),
+        db,
+        actor=user.label,
+        action="attachment.viewed",
+        entity_type="attachment",
+        entity_id=str(a.id),
         report=a.report.ref,
     )
     db.commit()

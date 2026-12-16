@@ -115,3 +115,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .kw-upload { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border-radius: 8px; background: #eef6fb; }
 .kw-upload p { margin: 0; font-weight: 700; }
 .kw-upload progress { width: 100%; height: 10px; }
+
+/* Voice note */
+.kw-rec-voice { background: #0d2238; }
+.kw-mic { width: 120px; height: 120px; border-radius: 50%; background: #144373; border: 6px solid #2d6aa6; position: relative; }
+.kw-mic::after { content: ""; position: absolute; left: 50%; top: 50%; width: 30px; height: 50px; margin: -32px 0 0 -15px; border-radius: 15px; background: #fff; }
+.kw-rec-on .kw-mic { background: #e5322d; border-color: #f28b88; animation: kw-pulse 1.2s ease-in-out infinite; }
+@keyframes kw-pulse { 50% { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .kw-rec-on .kw-mic { animation: none; } }
+.kw-voice-preview { width: 100%; max-width: 360px; }
+#kw-voice-chosen { display: grid; gap: 4px; justify-items: start; }

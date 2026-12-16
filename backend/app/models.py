@@ -127,6 +127,7 @@ class Video(Base):
             "status in ('awaiting_upload','processing','ready','failed')", name="ck_videos_status"
         ),
         CheckConstraint("source in ('recorded','camera_app','upload')", name="ck_videos_source"),
+        CheckConstraint("kind in ('video','audio')", name="ck_videos_kind"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -134,6 +135,8 @@ class Video(Base):
     status: Mapped[str] = mapped_column(String(20), default="awaiting_upload", index=True)
     # recorded: filmed inside the form; camera_app: the phone's camera opened from the form; upload: a file.
     source: Mapped[str] = mapped_column(String(12))
+    # video: a video from the scene; audio: a voice note. Both are recordings with the same checks.
+    kind: Mapped[str] = mapped_column(String(8), default="video")
     # What the form said about the recording (times on the reporter's phone clock, size, type).
     declared: Mapped[dict] = mapped_column(JSONB, default=dict)
     # How soon after filming it was sent, worked out from the phone's own clock.
@@ -157,6 +160,10 @@ class Video(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What is said in the recording (faster-whisper on this server): pending, done, failed or off.
+    transcript_status: Mapped[str | None] = mapped_column(String(10))
+    # {"text", "language", "language_probability", "segments": [{"start", "end", "text"}], "model"}
+    transcript: Mapped[dict | None] = mapped_column(JSONB)
 
     report: Mapped[Report] = relationship(back_populates="videos")
     keyframes: Mapped[list[Attachment]] = relationship(order_by="Attachment.frame_ms", viewonly=True)
@@ -384,6 +391,21 @@ class WebSearch(Base):
     """Where else a report photo appears online (reverse image search). Kept so a photo is searched once."""
 
     __tablename__ = "web_searches"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("attachments.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(60))
+    result: Mapped[dict] = mapped_column(JSONB)
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiCheck(Base):
+    """An AI-generated image check on a photo or video keyframe (Hive). Kept so a picture is checked once."""
+
+    __tablename__ = "ai_checks"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     attachment_id: Mapped[uuid.UUID] = mapped_column(
