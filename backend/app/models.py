@@ -91,6 +91,11 @@ class Attachment(Base):
     # 64-bit difference hash: finds the same picture sent again, even resized or recompressed.
     dhash: Mapped[str] = mapped_column(String(16), index=True)
     file_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Findings from the original photo's metadata (camera, dates, editing, GPS county check,
+    # Content Credentials). No GPS coordinates here. See app/photometa.py.
+    meta_summary: Mapped[dict | None] = mapped_column(JSONB)
+    # Everything the original's metadata held, GPS coordinates included, encrypted with KWELI_CONTACT_KEY.
+    meta_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     report: Mapped[Report] = relationship(back_populates="attachments")

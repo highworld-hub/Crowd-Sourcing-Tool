@@ -2,8 +2,10 @@
 
 import base64
 import binascii
+import json
 import logging
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.concurrency import run_in_threadpool
@@ -13,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import alerts, audit
+from .. import alerts, audit, photometa
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..images import CleanPhoto, PhotoError, clean_photo
@@ -28,6 +30,14 @@ from ..storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["public"])
+
+
+class Photo(NamedTuple):
+    clean: CleanPhoto
+    name: str | None
+    file_date: datetime | None
+    meta_summary: dict | None
+    meta_full: dict | None
 
 
 def _error(status: int, code: str, **extra) -> JSONResponse:
@@ -68,7 +78,8 @@ async def create_report(
         return JSONResponse({"ok": True, "ref": make_ref(report_in.type)}, status_code=201)
 
     # Check every photo before saving anything.
-    photos: list[tuple[CleanPhoto, str | None, datetime | None]] = []
+    photos: list[Photo] = []
+    received = datetime.now(UTC)
     for p in report_in.photos[: settings.max_photos]:
         try:
             raw = base64.b64decode(p.data, validate=True)
@@ -77,7 +88,14 @@ async def create_report(
             )
         except (binascii.Error, ValueError, PhotoError):
             return _error(422, "photo")
-        photos.append((clean, p.name[:120] if p.name else None, p.takenAt))
+        # Read the original's metadata before it's gone: from the form's metadata sections, or from
+        # the upload itself when a client sent the original file. Bad metadata never blocks a report.
+        try:
+            source = base64.b64decode(p.meta, validate=True) if p.meta else raw
+        except (binascii.Error, ValueError):
+            source = raw
+        summary, full = await run_in_threadpool(photometa.analyse, source, report_in.county, received)
+        photos.append(Photo(clean, p.name[:120] if p.name else None, p.takenAt, summary, full))
 
     ref, alert_change = await run_in_threadpool(_save, db, storage, cipher, report_in, photos, sender)
     if alert_change is not None:
@@ -106,7 +124,7 @@ def _save(
     storage: Storage,
     cipher: ContactCipher,
     r: ReportIn,
-    photos: list[tuple[CleanPhoto, str | None, datetime | None]],
+    photos: list[Photo],
     sender: str | None,
 ) -> tuple[str, alerts.AlertChange | None]:
     stored: list[str] = []
@@ -132,7 +150,7 @@ def _save(
         )
         try:
             today = datetime.now(UTC)
-            for i, (photo, name, file_date) in enumerate(photos):
+            for i, (photo, name, file_date, meta_summary, meta_full) in enumerate(photos):
                 key = f"reports/{today:%Y/%m}/{ref}-{i + 1}.jpg"
                 storage.put(key, photo.data, "image/jpeg")
                 stored.append(key)
@@ -148,6 +166,8 @@ def _save(
                         sha256=photo.sha256,
                         dhash=photo.dhash,
                         file_date=file_date,
+                        meta_summary=meta_summary,
+                        meta_encrypted=cipher.encrypt(json.dumps(meta_full)) if meta_full else None,
                     )
                 )
             db.add(report)

@@ -107,6 +107,21 @@ Internal briefs for the newsroom (rules in [`backend/app/leads.py`](../backend/a
 
 Report and alert details include `story_leads`.
 
+### Photo metadata
+
+Each photo in `POST /v1/reports` may carry `meta`: the original file's metadata sections (JPEG APP segments or PNG text, EXIF and C2PA chunks), base64, without the picture. Without it, the upload itself is read. On arrival [`backend/app/photometa.py`](../backend/app/photometa.py) runs ExifTool and c2pa-python on it and stores:
+
+- `attachments.meta_summary`: findings for the desk (camera, dates, software, GPS county check, Content Credentials, plain-English findings). No coordinates.
+- `attachments.meta_encrypted`: everything ExifTool and C2PA found, GPS included, encrypted with `KWELI_CONTACT_KEY`.
+
+The county check uses the county boundaries in `backend/app/data/county_shapes.json` (geoBoundaries, about 200 m precision). Report details include `metadata` and `has_full_metadata` per photo.
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/v1/desk/attachments/{id}/metadata` | Everything in the original's metadata, GPS included. Logged as `attachment.metadata_viewed`. |
+
+The API image installs ExifTool (`libimage-exiftool-perl`); so does the GitHub test workflow.
+
 ### Claude
 
 Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude": true`). Without it they return 503 with a plain message. Code: [`backend/app/claude.py`](../backend/app/claude.py). Requests use Claude Opus 5.5 (`KWELI_CLAUDE_MODEL`), structured outputs and server-side fallbacks. Contact details are never sent.
@@ -135,6 +150,7 @@ Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude":
 | `alerts`, `alert_reports` | Outbreak alerts and the reports in them. A report is in at most one alert. |
 | `story_leads`, `story_lead_reports`, `story_lead_fact_checks` | Story leads and their ticked material |
 | `photo_readings` | Claude's readings of report photos |
+| `attachments.meta_summary`, `attachments.meta_encrypted` | Photo metadata findings, and the full metadata with GPS, encrypted |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 
 Database changes go in `backend/alembic/versions/` as numbered migrations. They run automatically when the API starts.
