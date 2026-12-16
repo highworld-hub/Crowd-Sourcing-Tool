@@ -122,6 +122,20 @@ The county check uses the county boundaries in `backend/app/data/county_shapes.j
 
 The API image installs ExifTool (`libimage-exiftool-perl`); so does the GitHub test workflow.
 
+### Sign-in
+
+Desk requests carry `Authorization: Bearer <token>`: a desk session from Sign in with Microsoft (starts with `kws_`), or, while `KWELI_ACCESS_CODES_ENABLED` is on, a personal access code. Setup and settings: [sign-in.md](sign-in.md). Code: [`backend/app/microsoft.py`](../backend/app/microsoft.py), [`backend/app/routers/auth.py`](../backend/app/routers/auth.py).
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/v1/auth/config` | Which sign-in methods to offer: `{"microsoft": true, "access_codes": false}` |
+| `GET` | `/v1/auth/microsoft/start?return_to=` | Browser visit: begins Sign in with Microsoft (state, nonce, PKCE). `return_to` must be an allowed origin. |
+| `GET` | `/v1/auth/microsoft/callback` | Microsoft returns here. Checks the ID token (signature, tenant, audience, nonce) and `KWELI_DESK_MEMBERS`, then sends the browser back to the desk with a one-time code. |
+| `POST` | `/v1/auth/exchange` | `{"code": "..."}` → `{"token", "email", "name", "expires_at"}`. Codes work once, for 90 seconds. |
+| `POST` | `/v1/auth/logout` | Ends the current session. |
+
+Sessions are stored hashed in `desk_sessions` and stop working when they expire (`KWELI_SESSION_HOURS`, default 12), on sign-out, or when the email leaves `KWELI_DESK_MEMBERS`. Sign-ins, sign-outs and refusals are audited.
+
 ### Reverse image search
 
 Set `KWELI_GOOGLE_VISION_API_KEY` (an API key restricted to the Cloud Vision API) to turn it on; `/v1/desk/me` then returns `"web_search": true`. Without it the endpoint returns 503 with a plain message. Code: [`backend/app/websearch.py`](../backend/app/websearch.py). The key is sent in a header, never in the address. Only the cleaned photo is sent.
@@ -159,6 +173,7 @@ Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude":
 | `story_leads`, `story_lead_reports`, `story_lead_fact_checks` | Story leads and their ticked material |
 | `photo_readings` | Claude's readings of report photos |
 | `web_searches` | Reverse image search results for report photos |
+| `desk_sessions`, `login_handoffs`, `auth_requests` | Desk sign-in sessions (hashed), one-time sign-in codes, and sign-ins in progress |
 | `attachments.meta_summary`, `attachments.meta_encrypted` | Photo metadata findings, and the full metadata with GPS, encrypted |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 
@@ -170,7 +185,7 @@ All settings are environment variables starting with `KWELI_`. See [`backend/app
 
 ## What comes next
 
-1. Desk web app (Next.js) with single sign-on and two-factor authentication. It replaces the desk tokens.
+1. Deploy the API and desk app to your own server.
 2. Live updates to the desk (WebSockets).
 3. Claims workflow, editor approval and the fact-check library.
 4. Media and AI checks as background jobs (Celery): OCR, transcription, reverse image search, Claude analysis.

@@ -91,7 +91,7 @@ def _summary(fc: FactCheck, reports: int) -> dict:
 
 
 def _is_editor(user: DeskUser, settings: Settings) -> bool:
-    return user.label in settings.desk_editors
+    return settings.is_editor(user.label)
 
 
 def _require_editor(user: DeskUser, settings: Settings) -> None:

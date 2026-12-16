@@ -26,11 +26,36 @@ class Settings(BaseSettings):
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     contact_key: str
 
-    # Desk access tokens, as "label:sha256-of-token". Interim until single sign-on with MFA.
+    # --- Desk sign-in ---
+    # Sign in with Microsoft (Entra ID / Microsoft 365). See docs/sign-in.md for the app registration.
+    ms_tenant_id: str | None = None
+    ms_client_id: str | None = None
+    ms_client_secret: str | None = None
+    # The address this API is reached at. Microsoft sends people back to
+    # {public_api_url}/v1/auth/microsoft/callback, which must be listed in the app registration.
+    public_api_url: str = "http://localhost:8000"
+    # Work emails allowed into the desk. Everyone else is refused, even with a valid Microsoft account.
+    desk_members: list[str] = Field(default_factory=list)
+    # How long a desk sign-in lasts before signing in again.
+    session_hours: int = 12
+
+    # Interim personal access codes, as "label:sha256-of-code". Turn off once Microsoft sign-in works.
     # Generate with: python -m app.tokens new <label>
+    access_codes_enabled: bool = True
     desk_tokens: list[str] = Field(default_factory=list)
-    # Desk users (token labels) who are editors: they approve fact-checks and add corrections.
+    # Desk users (work emails, or access-code labels) who are editors: they approve fact-checks.
     desk_editors: list[str] = Field(default_factory=list)
+
+    @property
+    def microsoft_enabled(self) -> bool:
+        return bool(self.ms_tenant_id and self.ms_client_id and self.ms_client_secret)
+
+    @property
+    def members(self) -> set[str]:
+        return {m.strip().lower() for m in self.desk_members if m.strip()}
+
+    def is_editor(self, label: str) -> bool:
+        return label.strip().lower() in {e.strip().lower() for e in self.desk_editors}
 
     # File storage: "local" (a folder) or "s3" (MinIO on your own server, or any S3-compatible store).
     storage_backend: str = "local"
