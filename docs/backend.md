@@ -160,6 +160,18 @@ Set `KWELI_GOOGLE_VISION_API_KEY` (an API key restricted to the Cloud Vision API
 |---|---|---|
 | `POST` | `/v1/desk/attachments/{id}/web-search?again=` | Google Cloud Vision Web Detection: pages with the same or part of the picture, similar images, best guess and web entities. Saved in `web_searches` and reused unless `again=true`. Logged as `attachment.web_searched`. Report details include the latest search per photo. |
 
+### AI-generated image check
+
+Set `KWELI_HIVE_API_KEY` to turn it on (`/v1/desk/me` returns `"ai_check": true`). Code: [`backend/app/aicheck.py`](../backend/app/aicheck.py): POST `https://api.thehive.ai/api/v2/task/sync`, header `authorization: token <key>`, multipart field `media`; scores read from `status[0].response.output[0].classes`.
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/v1/desk/attachments/{id}/ai-check?again=` | `ai_generated` (0 to 1), `likely_source`, `deepfake`, `inconclusive`. Saved in `ai_checks`, reused unless `again=true`, logged as `attachment.ai_checked`. Report details include the latest check per photo and keyframe. |
+
+### Transcripts and voice notes
+
+Reports may include `voice` (same shape as `video`, with an `audio/...` type) for incidents and claims; the answer then includes `voice_upload`, uploaded like videos. Recordings have `kind` `video` or `audio`. After processing, anything with sound is transcribed on the server ([`backend/app/transcribe.py`](../backend/app/transcribe.py), faster-whisper; FFmpeg decodes the sound): `transcript_status` is `pending`, `done` or `failed`, and `transcript` has `text`, `language` (`en`/`sw`), `segments` and `model`. Settings: `KWELI_TRANSCRIPTION` (`local`/`off`), `KWELI_WHISPER_MODEL`, `KWELI_WHISPER_MODELS_DIR`. The reports search matches transcripts. Tests run with transcription off and a fake model; `RUN_WHISPER=1 pytest` runs the real model once.
+
 ### Claude
 
 Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude": true`). Without it they return 503 with a plain message. Code: [`backend/app/claude.py`](../backend/app/claude.py). Requests use Claude Opus 5.5 (`KWELI_CLAUDE_MODEL`), structured outputs and server-side fallbacks. Contact details are never sent.
@@ -190,7 +202,8 @@ Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude":
 | `photo_readings` | Claude's readings of report photos |
 | `web_searches` | Reverse image search results for report photos |
 | `desk_sessions`, `login_handoffs`, `auth_requests` | Desk sign-in sessions (hashed), one-time sign-in codes, and sign-ins in progress |
-| `videos` | Videos from the scene: status, how live, location check (coordinates encrypted), metadata, the converted file |
+| `videos` | Recordings: videos from the scene and voice notes (`kind`); status, how live, location check (coordinates encrypted), metadata, transcript, the converted file |
+| `ai_checks` | AI-generated image checks on photos and keyframes |
 | `attachments.meta_summary`, `attachments.meta_encrypted` | Photo metadata findings, and the full metadata with GPS, encrypted |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 

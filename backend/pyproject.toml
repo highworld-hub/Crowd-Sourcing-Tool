@@ -24,6 +24,7 @@ dependencies = [
   "anthropic>=2.21,<3",
   "c2pa-python>=0.39,<1",
   "PyJWT[crypto]>=2.8,<3",
+  "faster-whisper>=1.1,<2",
 ]
 
 [project.optional-dependencies]

@@ -103,6 +103,16 @@ class Settings(BaseSettings):
     # is sent to Google; nothing else from the report is.
     google_vision_api_key: str | None = None
 
+    # Hive AI-generated image detection (thehive.ai). Leave empty to switch it off. Only the cleaned
+    # picture is sent. One signal, never a verdict.
+    hive_api_key: str | None = None
+
+    # Transcription of video sound and voice notes, run on this server (faster-whisper). "off" to
+    # switch it off. Models: tiny, base, small, medium (better Kiswahili, needs about 3 GB of memory).
+    transcription: str = "local"
+    whisper_model: str = "small"
+    whisper_models_dir: str = "/data/models"
+
 
 @lru_cache
 def get_settings() -> Settings:

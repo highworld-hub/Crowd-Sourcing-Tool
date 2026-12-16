@@ -40,6 +40,7 @@ services:
     volumes:
       - ./backend:/app
       - uploads:/data/uploads
+      - models:/data/models  # speech model for transcription, downloaded once
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -60,3 +61,4 @@ services:
 volumes:
   db-data:
   uploads:
+  models:

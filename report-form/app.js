@@ -14,6 +14,7 @@
     lang: params.get("lang") === "sw" ? "sw" : "en",
     photos: [],            // { name, data (base64 JPEG, no prefix), width, height, takenAt, url }
     video: null,           // { blob, url, source, mime, size, durationMs, recordedStart, recordedEnd, location }
+    voice: null,           // a voice note: { blob, url, source, mime, size, durationMs, recordedStart, recordedEnd }
     openedAt: Date.now(),
     sending: false
   };
@@ -56,6 +57,9 @@
     document.querySelectorAll("[data-only]").forEach(function (el) {
       // Videos need the Kweli Afya API: the Google Sheet intake can't take them.
       el.hidden = el.getAttribute("data-only") !== type || (el.hasAttribute("data-needs-api") && !sendsMetadata());
+    });
+    document.querySelectorAll("[data-needs-api]:not([data-only])").forEach(function (el) {
+      el.hidden = !sendsMetadata(); // voice notes: any report type, Kweli Afya API only
     });
     $("#kw-text-label").textContent = t(type === "incident" ? "iWhat" : "cWhat");
     $("#kw-text-hint").textContent = t(type === "incident" ? "iWhatHint" : "cWhatHint");
@@ -352,31 +356,159 @@
   }
 
   /** After the report is saved: upload the video with its one-time token, showing progress. */
-  function uploadVideo(upload, v) {
-    var box = $("#kw-upload"), msg = $("#kw-upload-msg"), bar = $("#kw-upload-bar"), retry = $("#kw-upload-retry");
-    box.hidden = false; retry.hidden = true; bar.hidden = false; bar.value = 0;
-    msg.textContent = t("videoSending");
-    reportHeight();
-    var xhr = new XMLHttpRequest();
-    xhr.open("PUT", new URL(upload.url, CFG.endpoint).href);
-    xhr.setRequestHeader("Content-Type", v.mime);
-    xhr.setRequestHeader("X-Upload-Token", upload.token);
-    xhr.upload.onprogress = function (e) { if (e.lengthComputable) bar.value = Math.round((e.loaded / e.total) * 100); };
-    xhr.onload = function () {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        bar.value = 100; bar.hidden = true; msg.textContent = t("videoSent");
-      } else if (xhr.status === 404) {
-        bar.hidden = true; msg.textContent = t("videoFailed"); // link expired or already used: retrying won't help
-      } else { fail(); }
-      reportHeight();
-    };
-    xhr.onerror = fail;
-    xhr.send(v.blob);
-    function fail() {
-      bar.hidden = true; msg.textContent = t("videoFailed"); retry.hidden = false;
-      retry.onclick = function () { uploadVideo(upload, v); };
+  /* ---------- voice note ---------- */
+  var MAX_VOICE_SECONDS = CFG.maxVoiceSeconds || 60;
+
+  function openVoiceRecorder() {
+    clearError();
+    if (!canRecordHere()) { showError(t("voiceNoMic")); return; }
+    var overlay = document.createElement("div");
+    overlay.className = "kw-rec kw-rec-voice";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", t("recordVoice"));
+    overlay.innerHTML = '<div class="kw-mic" aria-hidden="true"></div><p class="kw-rec-time" aria-live="polite"></p>' +
+      '<div class="kw-rec-actions"><button type="button" class="kw-btn kw-btn-solid kw-rec-go"></button>' +
+      '<button type="button" class="kw-btn kw-rec-cancel"><span></span></button></div>';
+    document.body.appendChild(overlay);
+    var timeEl = overlay.querySelector(".kw-rec-time"), go = overlay.querySelector(".kw-rec-go");
+    var cancel = overlay.querySelector(".kw-rec-cancel");
+    go.textContent = t("recStart");
+    cancel.querySelector("span").textContent = t("recCancel");
+    var stream = null, rec = null, chunks = [], timer = null, take = null;
+
+    function close() {
+      if (timer) clearInterval(timer);
+      if (rec && rec.state === "recording") { rec.onstop = null; rec.stop(); }
+      if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); });
+      overlay.remove();
+      $("#kw-voice-record").focus();
       reportHeight();
     }
+    cancel.addEventListener("click", close);
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (s) {
+      stream = s; go.focus();
+    }, function () { close(); showError(t("voiceNoMic")); });
+
+    go.addEventListener("click", function () {
+      if (!stream) return;
+      if (rec && rec.state === "recording") { rec.stop(); return; }
+      var options = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"];
+      var mime = "";
+      for (var i = 0; i < options.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(options[i])) { mime = options[i]; break; }
+      chunks = [];
+      take = { source: "recorded", recordedStart: new Date().toISOString() };
+      try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined); }
+      catch (e) { rec = new MediaRecorder(stream); }
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = function () {
+        if (timer) clearInterval(timer);
+        take.recordedEnd = new Date().toISOString();
+        take.durationMs = new Date(take.recordedEnd) - new Date(take.recordedStart);
+        var type = ((rec && rec.mimeType) || mime || "audio/webm").split(";")[0];
+        if (!/^audio\//.test(type)) type = "audio/webm";
+        stream.getTracks().forEach(function (tr) { tr.stop(); });
+        stream = null;
+        overlay.remove();
+        setVoice(new Blob(chunks, { type: type }), take);
+      };
+      var started = Date.now();
+      rec.start(1000);
+      overlay.classList.add("kw-rec-on");
+      go.textContent = t("recStop");
+      var tick = function () {
+        var s = Math.floor((Date.now() - started) / 1000);
+        timeEl.textContent = t("voiceListening") + " · " + Math.floor(Math.min(s, MAX_VOICE_SECONDS) / 60) + ":" +
+          String(Math.min(s, MAX_VOICE_SECONDS) % 60).padStart(2, "0") + " / " + Math.floor(MAX_VOICE_SECONDS / 60) + ":" + String(MAX_VOICE_SECONDS % 60).padStart(2, "0");
+        if (s >= MAX_VOICE_SECONDS && rec && rec.state === "recording") rec.stop();
+      };
+      tick();
+      timer = setInterval(tick, 250);
+    });
+  }
+  function setVoice(blob, info) {
+    if (blob.size > MAX_VIDEO_BYTES) { showError(t("voiceBad")); return; }
+    if (state.voice && state.voice.url) URL.revokeObjectURL(state.voice.url);
+    info.blob = blob; info.mime = blob.type || "audio/webm"; info.size = blob.size; info.url = URL.createObjectURL(blob);
+    state.voice = info;
+    renderVoice();
+  }
+  function voiceFromFile(file) {
+    clearError();
+    if (!file) return;
+    if (!/^audio\//.test(file.type || "")) { showError(t("voiceBad")); return; }
+    var info = { source: "upload" };
+    var probe = document.createElement("audio");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = function () {
+      if (isFinite(probe.duration)) info.durationMs = Math.round(probe.duration * 1000);
+      URL.revokeObjectURL(probe.src);
+      setVoice(file, info);
+    };
+    probe.onerror = function () { URL.revokeObjectURL(probe.src); showError(t("voiceBad")); };
+    probe.src = URL.createObjectURL(file);
+  }
+  function renderVoice() {
+    var box = $("#kw-voice-chosen"), v = state.voice;
+    $("#kw-voice-buttons").hidden = !!v;
+    box.hidden = !v;
+    box.innerHTML = "";
+    if (v) {
+      var player = document.createElement("audio");
+      player.src = v.url; player.controls = true; player.className = "kw-voice-preview";
+      var label = document.createElement("p");
+      label.className = "kw-hint";
+      label.textContent = t("voiceReady") + (v.durationMs ? " · " + Math.round(v.durationMs / 1000) + " s" : "") + " · " + Math.max(1, Math.round(v.size / 1024)) + " KB";
+      var again = document.createElement("button");
+      again.type = "button"; again.className = "kw-btn"; again.innerHTML = "<span></span>";
+      again.querySelector("span").textContent = v.source === "recorded" ? t("recAgain") : t("remove");
+      again.addEventListener("click", function () {
+        URL.revokeObjectURL(v.url);
+        state.voice = null;
+        renderVoice();
+        if (v.source === "recorded") openVoiceRecorder();
+      });
+      box.appendChild(player); box.appendChild(label); box.appendChild(again);
+    }
+    reportHeight();
+  }
+
+  /** Upload the recordings one after the other: [{upload, rec, words: "video" | "voice"}]. */
+  function uploadRecordings(queue) {
+    var box = $("#kw-upload"), msg = $("#kw-upload-msg"), bar = $("#kw-upload-bar"), retry = $("#kw-upload-retry");
+    var sent = [];
+    function next() {
+      var item = queue.shift();
+      if (!item) {
+        bar.hidden = true;
+        msg.textContent = sent.map(function (w) { return t(w + "Sent"); }).join(" ");
+        reportHeight();
+        return;
+      }
+      box.hidden = false; retry.hidden = true; bar.hidden = false; bar.value = 0;
+      msg.textContent = t(item.words + "Sending");
+      reportHeight();
+      var xhr = new XMLHttpRequest();
+      xhr.open("PUT", new URL(item.upload.url, CFG.endpoint).href);
+      xhr.setRequestHeader("Content-Type", item.rec.mime);
+      xhr.setRequestHeader("X-Upload-Token", item.upload.token);
+      xhr.upload.onprogress = function (e) { if (e.lengthComputable) bar.value = Math.round((e.loaded / e.total) * 100); };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) { sent.push(item.words); next(); return; }
+        if (xhr.status === 404) { stop(item, false); return; } // link expired or already used: retrying won't help
+        stop(item, true);
+      };
+      xhr.onerror = function () { stop(item, true); };
+      xhr.send(item.rec.blob);
+    }
+    function stop(item, canRetry) {
+      bar.hidden = true;
+      msg.textContent = t(item.words + "Failed");
+      retry.hidden = !canRetry;
+      retry.onclick = function () { queue.unshift(item); next(); };
+      reportHeight();
+    }
+    next();
   }
 
   /* ---------- link to the post or video (claims) ---------- */
@@ -445,6 +577,11 @@
       var raw = $("#kw-link").value.trim();
       if (raw) p.link = cleanLink(raw) || false; // false: not a link, caught by validate()
     }
+    var vn = state.voice;
+    if (vn && sendsMetadata()) {
+      p.voice = { source: vn.source, mime: vn.mime, size: vn.size, durationMs: vn.durationMs, recordedStart: vn.recordedStart,
+        recordedEnd: vn.recordedEnd, sentAt: new Date().toISOString() };
+    }
     return p;
   }
   function validate(p) {
@@ -486,7 +623,10 @@
       $("#kw-done-msg").textContent = t(payload.type === "incident" ? "thanksIncident" : "thanksClaim");
       $("#kw-demo").hidden = !res.demo;
       $("#kw-upload").hidden = true;
-      if (res.video_upload && state.video) uploadVideo(res.video_upload, state.video);
+      var queue = [];
+      if (res.video_upload && state.video) queue.push({ upload: res.video_upload, rec: state.video, words: "video" });
+      if (res.voice_upload && state.voice) queue.push({ upload: res.voice_upload, rec: state.voice, words: "voice" });
+      if (queue.length) uploadRecordings(queue);
       $("#kw-form-view").hidden = true;
       $("#kw-done-view").hidden = false;
       $("#kw-done-view").focus();
@@ -504,6 +644,8 @@
     state.photos = []; state.openedAt = Date.now();
     if (state.video && state.video.url) URL.revokeObjectURL(state.video.url);
     state.video = null; renderVideo(); $("#kw-upload").hidden = true;
+    if (state.voice && state.voice.url) URL.revokeObjectURL(state.voice.url);
+    state.voice = null; renderVoice();
     channelChosen = false; // a new report: let a pasted link pick the channel again
     applyLang();
     $("#kw-done-view").hidden = true;
@@ -526,6 +668,8 @@
     var map = { "tiktok.com": "tiktok", "facebook.com": "facebook", "fb.watch": "facebook", "x.com": "x", "twitter.com": "x", "wa.me": "whatsapp", "chat.whatsapp.com": "whatsapp", "whatsapp.com": "whatsapp" };
     if (map[host]) $("#kw-channel").value = map[host];
   });
+  $("#kw-voice-record").addEventListener("click", openVoiceRecorder);
+  $("#kw-voice-file").addEventListener("change", function (e) { voiceFromFile(e.target.files[0]); e.target.value = ""; });
   $("#kw-record").addEventListener("click", openRecorder);
   $("#kw-video-camera").addEventListener("change", function (e) { videoFromFile(e.target.files[0], "camera_app"); e.target.value = ""; });
   $("#kw-video-file").addEventListener("change", function (e) { videoFromFile(e.target.files[0], "upload"); e.target.value = ""; });

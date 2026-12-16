@@ -15,7 +15,7 @@ RUN pip install .
 COPY alembic.ini ./
 COPY alembic ./alembic
 
-RUN useradd --system --uid 10001 kweli && mkdir -p /data/uploads && chown kweli /data/uploads
+RUN useradd --system --uid 10001 kweli && mkdir -p /data/uploads /data/models && chown kweli /data/uploads /data/models
 USER kweli
 
 EXPOSE 8000

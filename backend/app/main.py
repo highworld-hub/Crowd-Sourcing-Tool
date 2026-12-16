@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .aicheck import AiCheckUnavailable
 from .claude import ClaudeUnavailable
 from .config import get_settings
 from .db import get_db
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ClaudeUnavailable)
     @app.exception_handler(WebSearchUnavailable)
+    @app.exception_handler(AiCheckUnavailable)
     async def outside_service_unavailable(request, exc: Exception):
         return JSONResponse({"detail": str(exc)}, status_code=503)
 

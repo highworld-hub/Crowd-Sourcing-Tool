@@ -358,3 +358,11 @@ table.trend .up { color: var(--bad); font-size: .75rem; }
 .linkcard .rhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .linkcard h2 { margin: 0; }
 .linktext { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: .85rem; overflow-wrap: anywhere; color: var(--muted); }
+
+/* Transcripts */
+.transcript { display: grid; gap: 6px; }
+.transcript .rhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.transcript blockquote { margin: 0; padding: 8px 12px; border-left: 4px solid var(--sky); background: var(--sunk); border-radius: 0 6px 6px 0; white-space: pre-wrap; }
+.transcript summary { cursor: pointer; color: var(--muted); font-size: .88rem; }
+.segments { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: .9rem; }
+.vplayer audio { width: 100%; }

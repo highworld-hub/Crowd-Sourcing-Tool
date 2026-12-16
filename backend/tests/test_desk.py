@@ -109,6 +109,8 @@ def test_me_returns_label_and_team(client, desk_headers):
         "editors": ["Editor@Willow.test", "ed_a", "ed_b"],
         "claude": False,
         "web_search": False,
+        "ai_check": False,
+        "transcription": False,
         "name": None,
         "method": "code",
     }

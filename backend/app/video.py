@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from . import audit, photometa
+from . import audit, photometa, transcribe
 from .config import Settings
 from .images import PhotoError, clean_photo
 from .models import Attachment, Report, Video
@@ -58,7 +58,7 @@ def freshness(v: VideoIn) -> dict:
 
 
 def register(
-    db: Session, report: Report, v: VideoIn, cipher: ContactCipher, settings: Settings
+    db: Session, report: Report, v: VideoIn, cipher: ContactCipher, settings: Settings, kind: str = "video"
 ) -> tuple[Video, str]:
     """Record that a video is coming; return it and the one-time upload token. Call before commit."""
     token = secrets.token_urlsafe(32)
@@ -72,6 +72,7 @@ def register(
         report_id=report.id,
         status="awaiting_upload",
         source=v.source,
+        kind=kind,
         declared=v.model_dump(mode="json", exclude={"location"}),
         freshness=freshness(v),
         location_check=location_check,
@@ -112,6 +113,7 @@ def probe(path: str) -> dict:
     duration = float((data.get("format") or {}).get("duration") or 0)
     return {
         "has_video": video is not None,
+        "has_audio": any(s.get("codec_type") == "audio" for s in data.get("streams", [])),
         "duration_ms": int(duration * 1000),
         "width": (video or {}).get("width"),
         "height": (video or {}).get("height"),
@@ -162,6 +164,38 @@ def convert(src: str, dst: str, max_seconds: int) -> None:
         raise RuntimeError("convert: " + out.stderr.decode(errors="replace")[-400:])
 
 
+def convert_audio(src: str, dst: str, max_seconds: int) -> None:
+    """A voice note as M4A (AAC, mono), with all metadata removed."""
+    out = _run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            src,
+            "-t",
+            str(max_seconds),
+            "-vn",
+            "-map",
+            "0:a:0",
+            "-map_metadata",
+            "-1",
+            "-ac",
+            "1",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "48k",
+            "-movflags",
+            "+faststart",
+            dst,
+        ]
+    )
+    if out.returncode != 0 or not os.path.exists(dst):
+        raise RuntimeError("convert: " + out.stderr.decode(errors="replace")[-400:])
+
+
 def keyframes(src: str, folder: str, every_s: int, limit: int) -> list[tuple[int, bytes]]:
     """(time in ms, JPEG) for the first frame and one every few seconds."""
     pattern = os.path.join(folder, "frame_%03d.jpg")
@@ -195,6 +229,27 @@ def keyframes(src: str, folder: str, every_s: int, limit: int) -> list[tuple[int
     return frames
 
 
+def transcribe_recording(db: Session, video: Video, path: str, settings: Settings) -> None:
+    """Write down what's said. Never raises: a failed transcript leaves the recording playable."""
+    try:
+        result = transcribe.transcribe_file(path, settings, hint=video.report.lang)
+        video.transcript = result
+        video.transcript_status = "done"
+        audit.record(
+            db,
+            actor="system",
+            action="video.transcribed",
+            entity_type="report",
+            entity_id=video.report.ref,
+            video=str(video.id),
+            language=result["language"],
+        )
+    except Exception as exc:
+        video.transcript_status = "failed"
+        video.transcript = {"error": str(exc)[:300]}
+    db.commit()
+
+
 def process(
     db: Session, video_id, raw_path: str, storage: Storage, cipher: ContactCipher, settings: Settings
 ) -> None:
@@ -209,7 +264,10 @@ def process(
         if not ffmpeg_available():
             raise RuntimeError("FFmpeg is not installed on the server")
         info = probe(raw_path)
-        if not info["has_video"]:
+        audio_only = video.kind == "audio"
+        if audio_only and not info["has_audio"]:
+            raise RuntimeError("no sound in the file")
+        if not audio_only and not info["has_video"]:
             raise RuntimeError("no video stream in the file")
 
         # Metadata of the original file (dates, device, GPS from the phone's camera app).
@@ -222,19 +280,23 @@ def process(
             recorded_in_form=video.source == "recorded",
         )
 
-        mp4 = os.path.join(work, "video.mp4")
-        convert(raw_path, mp4, settings.max_video_seconds)
+        ext, mime = ("m4a", "audio/mp4") if audio_only else ("mp4", "video/mp4")
+        mp4 = os.path.join(work, f"out.{ext}")
+        (convert_audio if audio_only else convert)(raw_path, mp4, settings.max_video_seconds)
         out_info = probe(mp4)
         with open(mp4, "rb") as f:
             data = f.read()
-        key = f"videos/{datetime.now(UTC):%Y/%m}/{report.ref}-{str(video.id)[:8]}.mp4"
-        storage.put(key, data, "video/mp4")
+        key = f"videos/{datetime.now(UTC):%Y/%m}/{report.ref}-{str(video.id)[:8]}.{ext}"
+        storage.put(key, data, mime)
         stored.append(key)
 
         position = 100 + 20 * len([v for v in report.videos if v.id != video.id])
-        for i, (ms, jpeg) in enumerate(
-            keyframes(mp4, work, settings.keyframe_every_seconds, settings.max_keyframes)
-        ):
+        frames = (
+            []
+            if audio_only
+            else keyframes(mp4, work, settings.keyframe_every_seconds, settings.max_keyframes)
+        )
+        for i, (ms, jpeg) in enumerate(frames):
             try:
                 photo = clean_photo(jpeg, max_bytes=settings.max_photo_bytes, max_edge=1280)
             except PhotoError:
@@ -260,7 +322,9 @@ def process(
             )
 
         video.storage_key = key
-        video.mime = "video/mp4"
+        video.mime = mime
+        wants_transcript = settings.transcription != "off" and out_info["has_audio"]
+        video.transcript_status = "pending" if wants_transcript else None
         video.size_bytes = len(data)
         video.duration_ms = out_info["duration_ms"] or info["duration_ms"]
         video.width, video.height = out_info["width"], out_info["height"]
@@ -278,7 +342,10 @@ def process(
             video=str(video.id),
             duration_ms=video.duration_ms,
         )
-        db.commit()
+        db.commit()  # playable now; the transcript follows
+
+        if wants_transcript:
+            transcribe_recording(db, video, mp4, settings)
     except Exception as exc:  # recorded for the desk, never raised into the web server
         db.rollback()
         for key in stored:
