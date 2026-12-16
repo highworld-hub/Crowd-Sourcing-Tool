@@ -108,6 +108,7 @@ def test_me_returns_label_and_team(client, desk_headers):
         "is_editor": False,
         "editors": ["ed_a", "ed_b"],
         "claude": False,
+        "web_search": False,
     }
     assert client.get("/v1/desk/me").status_code == 401
 

@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     claude_model: str = "claude-opus-5-5"
 
+    # Google Cloud Vision (reverse image search: where else a photo appears online). Leave empty to
+    # switch it off. Use an API key restricted to the Cloud Vision API. The cleaned photo (no metadata)
+    # is sent to Google; nothing else from the report is.
+    google_vision_api_key: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -10,6 +10,7 @@ from .claude import ClaudeUnavailable
 from .config import get_settings
 from .db import get_db
 from .routers import alerts, dashboard, desk, factchecks, leads, public
+from .websearch import WebSearchUnavailable
 
 
 def create_app() -> FastAPI:
@@ -47,7 +48,8 @@ def create_app() -> FastAPI:
         return {"ok": True, "db": True}
 
     @app.exception_handler(ClaudeUnavailable)
-    async def claude_unavailable(request, exc: ClaudeUnavailable):
+    @app.exception_handler(WebSearchUnavailable)
+    async def outside_service_unavailable(request, exc: Exception):
         return JSONResponse({"detail": str(exc)}, status_code=503)
 
     app.include_router(public.router)

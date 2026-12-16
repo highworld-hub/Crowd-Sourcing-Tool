@@ -319,6 +319,21 @@ class PhotoReading(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class WebSearch(Base):
+    """Where else a report photo appears online (reverse image search). Kept so a photo is searched once."""
+
+    __tablename__ = "web_searches"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("attachments.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(60))
+    result: Mapped[dict] = mapped_column(JSONB)
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AuditEvent(Base):
     """Append-only record of who did what. Rows are never updated or deleted by the application."""
 

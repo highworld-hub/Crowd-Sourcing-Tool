@@ -122,6 +122,14 @@ The county check uses the county boundaries in `backend/app/data/county_shapes.j
 
 The API image installs ExifTool (`libimage-exiftool-perl`); so does the GitHub test workflow.
 
+### Reverse image search
+
+Set `KWELI_GOOGLE_VISION_API_KEY` (an API key restricted to the Cloud Vision API) to turn it on; `/v1/desk/me` then returns `"web_search": true`. Without it the endpoint returns 503 with a plain message. Code: [`backend/app/websearch.py`](../backend/app/websearch.py). The key is sent in a header, never in the address. Only the cleaned photo is sent.
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/v1/desk/attachments/{id}/web-search?again=` | Google Cloud Vision Web Detection: pages with the same or part of the picture, similar images, best guess and web entities. Saved in `web_searches` and reused unless `again=true`. Logged as `attachment.web_searched`. Report details include the latest search per photo. |
+
 ### Claude
 
 Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude": true`). Without it they return 503 with a plain message. Code: [`backend/app/claude.py`](../backend/app/claude.py). Requests use Claude Opus 5.5 (`KWELI_CLAUDE_MODEL`), structured outputs and server-side fallbacks. Contact details are never sent.
@@ -150,6 +158,7 @@ Set `KWELI_ANTHROPIC_API_KEY` to turn these on (`/v1/desk/me` returns `"claude":
 | `alerts`, `alert_reports` | Outbreak alerts and the reports in them. A report is in at most one alert. |
 | `story_leads`, `story_lead_reports`, `story_lead_fact_checks` | Story leads and their ticked material |
 | `photo_readings` | Claude's readings of report photos |
+| `web_searches` | Reverse image search results for report photos |
 | `attachments.meta_summary`, `attachments.meta_encrypted` | Photo metadata findings, and the full metadata with GPS, encrypted |
 | `audit_events` | Who did what and when. The database refuses changes and deletions. |
 

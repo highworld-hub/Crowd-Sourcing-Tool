@@ -24,6 +24,7 @@ from ..models import (
     Report,
     StoryLead,
     StoryLeadReport,
+    WebSearch,
 )
 from ..notify import notify_alert
 from ..reference import COUNTY_CODE_BY_NAME, KINDS, STATUSES
@@ -39,6 +40,7 @@ from ..schemas import (
 )
 from ..security import ContactCipher, DeskUser, get_cipher, require_desk_user
 from ..storage import Storage, get_storage
+from ..websearch import GoogleVision, get_vision, require_vision
 
 router = APIRouter(prefix="/v1/desk", tags=["desk"])
 
@@ -94,6 +96,7 @@ def me(user: DeskUser = Depends(require_desk_user), settings: Settings = Depends
         is_editor=user.label in settings.desk_editors,
         editors=sorted(settings.desk_editors),
         claude=bool(settings.anthropic_api_key),
+        web_search=bool(settings.google_vision_api_key),
     )
 
 
@@ -189,6 +192,7 @@ def get_report(
                 reading=_reading_out(_latest_reading(db, a.id)),
                 metadata=a.meta_summary,
                 has_full_metadata=a.meta_encrypted is not None,
+                web_search=_search_out(_latest_search(db, a.id)),
             )
         )
     return ReportDetail(
@@ -358,6 +362,52 @@ def read_photo(
     db.commit()
     db.refresh(p)
     return _reading_out(p)
+
+
+def _latest_search(db: Session, attachment_id: uuid.UUID) -> WebSearch | None:
+    return db.scalar(
+        select(WebSearch)
+        .where(WebSearch.attachment_id == attachment_id)
+        .order_by(WebSearch.created_at.desc())
+        .limit(1)
+    )
+
+
+def _search_out(s: WebSearch | None) -> dict | None:
+    if s is None:
+        return None
+    return {**s.result, "provider": s.provider, "searched_by": s.created_by, "searched_at": s.created_at}
+
+
+@router.post(
+    "/attachments/{attachment_id}/web-search",
+    summary="Find where else a photo appears online (logged; reuses an earlier search unless again=true)",
+)
+def web_search(
+    attachment_id: uuid.UUID,
+    again: bool = Query(False, description="Search again even if it was searched before"),
+    db: Session = Depends(get_db),
+    user: DeskUser = Depends(require_desk_user),
+    storage: Storage = Depends(get_storage),
+    vision: GoogleVision | None = Depends(get_vision),
+):
+    a = db.get(Attachment, attachment_id)
+    if a is None:
+        raise HTTPException(404, "Photo not found")
+    existing = _latest_search(db, a.id)
+    if existing is not None and not again:
+        return _search_out(existing)
+    helper = require_vision(vision)
+    result = helper.search(storage.get(a.storage_key))  # the cleaned photo: no metadata
+    s = WebSearch(attachment_id=a.id, provider=helper.provider, result=result, created_by=user.label)
+    db.add(s)
+    audit.record(
+        db, actor=user.label, action="attachment.web_searched", entity_type="report", entity_id=a.report.ref,
+        attachment=str(a.id), pages=result["pages_total"],
+    )
+    db.commit()
+    db.refresh(s)
+    return _search_out(s)
 
 
 @router.get("/attachments/{attachment_id}", summary="Download a photo (logged)")

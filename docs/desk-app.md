@@ -137,6 +137,20 @@ Under each photo the desk sees plain findings:
 
 **Limits:** JPEG and PNG photos only. Many phones remove location when sharing a photo, and WhatsApp removes all metadata, so expect most photos to have little or none.
 
+## Reverse image search
+
+**Search the web for this photo** (under each report photo) asks Google Cloud Vision where else the picture appears online. It shows:
+
+- pages using the **same picture**, listed first, and pages using **part of it**
+- a label: *Already online*, *Similar online* or *Not found online*
+- Google's guess at what the picture shows. This is a guess about the picture, not a diagnosis.
+
+Google doesn't give dates. Open the pages and check when they were published: if the picture was online before the report, it is probably recycled from another time or place. *Not found online* doesn't prove a photo is new, because pictures shared only on WhatsApp can't be searched.
+
+Results are saved with the photo, so each photo is only searched (and paid for) once; **Search again** runs a fresh search. Each search is logged. Only the cleaned photo is sent to Google: no metadata, report text or contact details.
+
+**Turning it on:** in Google Cloud, create a project, turn on the **Cloud Vision API** and billing, and create an **API key restricted to the Cloud Vision API**. Put it in `.env` as `KWELI_GOOGLE_VISION_API_KEY=...` and restart the API (`docker compose up -d api`). Set a budget alert in Google Cloud Billing. Google gives a free monthly allowance and then charges per search; check the current Cloud Vision pricing. Without a key, the button doesn't appear.
+
 ## Claude photo reading
 
 On a report with photos, **Read with Claude** asks Claude (Opus 5.5) to describe the photo for the desk:
