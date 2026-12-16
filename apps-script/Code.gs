@@ -20,7 +20,7 @@ var SHEET_NAME = "Reports";
 var HEADERS = [
   "Received (EAT)", "Reference", "Type", "Language", "County", "Place", "Category",
   "Started", "Affected", "Channel", "Report text", "Photos", "Contact",
-  "Status", "Assigned to", "Desk notes", "Embedded on"
+  "Status", "Assigned to", "Desk notes", "Embedded on", "Link"
 ];
 var LIMITS = { text: 4000, place: 200, contact: 120, photos: 3, photoBytes: 4 * 1024 * 1024, perMinute: 60 };
 
@@ -91,7 +91,8 @@ function doPost(e) {
       "New",
       "",
       "",
-      clean_(String(meta.embeddedOn || ""), 120)
+      clean_(String(meta.embeddedOn || ""), 120),
+      type === "claim" ? cleanLink_(body.link) : ""
     ].map(safeCell_);
 
     var lock = LockService.getScriptLock();
@@ -99,6 +100,11 @@ function doPost(e) {
     try {
       var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
       if (!sheet) throw new Error("Run setup() first: sheet '" + SHEET_NAME + "' is missing.");
+      // Sheets made before the Link column existed get its header added once, at the end.
+      if (sheet.getRange(1, HEADERS.length).getValue() === "") {
+        sheet.getRange(1, HEADERS.length).setValue(HEADERS[HEADERS.length - 1])
+          .setFontWeight("bold").setBackground("#144373").setFontColor("#ffffff");
+      }
       sheet.appendRow(row);
     } finally {
       lock.releaseLock();
@@ -194,6 +200,13 @@ function makeRef_(type) {
 /** Trim, drop control characters and cap the length. */
 function clean_(v, max) {
   return String(v == null ? "" : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max);
+}
+
+/** A claim's link to the post or video: only plain web addresses are kept, never anything else. */
+function cleanLink_(v) {
+  var s = clean_(v, 500);
+  var m = s.match(/^https?:\/\/[^\s"'<>]+$/i);
+  return m ? m[0] : "";
 }
 
 /** Stop text such as "=IMPORTXML(...)" from being treated as a spreadsheet formula. */

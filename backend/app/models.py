@@ -50,6 +50,10 @@ class Report(Base):
     started: Mapped[str | None] = mapped_column(String(10))
     affected: Mapped[int | None] = mapped_column(Integer)
     channel: Mapped[str | None] = mapped_column(String(20))
+    # Claims: the post or video where the reporter saw it (see app/links.py). Never fetched by the server.
+    link: Mapped[str | None] = mapped_column(String(500))
+    link_canonical: Mapped[str | None] = mapped_column(String(500), index=True)
+    link_platform: Mapped[str | None] = mapped_column(String(20))
     text: Mapped[str] = mapped_column(Text)
     # Contact details are encrypted with KWELI_CONTACT_KEY and only decrypted for desk users.
     contact_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)

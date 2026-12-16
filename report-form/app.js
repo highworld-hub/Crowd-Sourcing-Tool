@@ -379,6 +379,22 @@
     }
   }
 
+  /* ---------- link to the post or video (claims) ---------- */
+  /** The pasted link as a full web address, or "" if it isn't one. Adds https:// to a bare address. */
+  function cleanLink(raw) {
+    var s = String(raw || "").trim();
+    var found = s.match(/https?:\/\/\S+/i); // apps often paste "Look at this! https://…": keep the link
+    if (found) s = found[0];
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = "https://" + s;
+    try {
+      var u = new URL(s);
+      if ((u.protocol !== "https:" && u.protocol !== "http:") || u.hostname.indexOf(".") < 1) return "";
+      return u.href.slice(0, 500);
+    } catch (e) {
+      return "";
+    }
+  }
+
   /* ---------- errors ---------- */
   function showError(msg, focusEl) {
     var el = $("#kw-error");
@@ -426,12 +442,15 @@
       }
     } else {
       p.channel = $("#kw-channel").value;
+      var raw = $("#kw-link").value.trim();
+      if (raw) p.link = cleanLink(raw) || false; // false: not a link, caught by validate()
     }
     return p;
   }
   function validate(p) {
     if (p.text.length < 10) return showError(t("errText"), $("#kw-text")), false;
     if (!p.county) return showError(t("errCounty"), $("#kw-county")), false;
+    if (p.link === false) return showError(t("errLink"), $("#kw-link")), false;
     if (!p.consent) return showError(t("errConsent"), $("#kw-consent")), false;
     return true;
   }
@@ -485,6 +504,7 @@
     state.photos = []; state.openedAt = Date.now();
     if (state.video && state.video.url) URL.revokeObjectURL(state.video.url);
     state.video = null; renderVideo(); $("#kw-upload").hidden = true;
+    channelChosen = false; // a new report: let a pasted link pick the channel again
     applyLang();
     $("#kw-done-view").hidden = true;
     $("#kw-form-view").hidden = false;
@@ -495,6 +515,16 @@
   /* ---------- wiring ---------- */
   form.addEventListener("change", function (e) {
     if (e.target.name === "type") { applyType(); reportHeight(); }
+  });
+  // Pasting a link picks "Where did you see it?" for the reporter, unless they already chose.
+  var channelChosen = false;
+  $("#kw-channel").addEventListener("change", function () { channelChosen = true; });
+  $("#kw-link").addEventListener("input", function () {
+    var url = cleanLink(this.value);
+    if (!url || channelChosen) return;
+    var host = new URL(url).hostname.replace(/^(www|m|mobile|web|vm|vt)\./, "");
+    var map = { "tiktok.com": "tiktok", "facebook.com": "facebook", "fb.watch": "facebook", "x.com": "x", "twitter.com": "x", "wa.me": "whatsapp", "chat.whatsapp.com": "whatsapp", "whatsapp.com": "whatsapp" };
+    if (map[host]) $("#kw-channel").value = map[host];
   });
   $("#kw-record").addEventListener("click", openRecorder);
   $("#kw-video-camera").addEventListener("change", function (e) { videoFromFile(e.target.files[0], "camera_app"); e.target.value = ""; });

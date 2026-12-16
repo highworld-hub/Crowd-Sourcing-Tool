@@ -64,6 +64,7 @@ def _summary(r: Report) -> dict:
         "place": r.place,
         "category": r.category,
         "channel": r.channel,
+        "link_platform": r.link_platform,
         "affected": r.affected,
         "lang": r.lang,
         "text_preview": r.text[:160],
@@ -72,6 +73,20 @@ def _summary(r: Report) -> dict:
         "has_contact": r.contact_encrypted is not None,
         "created_at": r.created_at,
     }
+
+
+def _same_link(db: Session, r: Report) -> list[str]:
+    """Other reports that point to the same post or video, newest first."""
+    if not r.link_canonical:
+        return []
+    return list(
+        db.scalars(
+            select(Report.ref)
+            .where(Report.link_canonical == r.link_canonical, Report.id != r.id)
+            .order_by(Report.created_at.desc())
+            .limit(50)
+        )
+    )
 
 
 def _alert_link(a: Alert | None) -> dict | None:
@@ -139,7 +154,12 @@ def list_reports(
     if q and q.strip():
         like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         query = query.where(
-            or_(Report.ref.ilike(like), Report.place.ilike(like), Report.text.ilike(like))
+            or_(
+                Report.ref.ilike(like),
+                Report.place.ilike(like),
+                Report.text.ilike(like),
+                Report.link.ilike(like),
+            )
         )
     if since:
         query = query.where(Report.created_at > since)
@@ -210,6 +230,8 @@ def get_report(
         started=r.started,
         source=r.source,
         embedded_on=r.embedded_on,
+        link=r.link,
+        same_link=_same_link(db, r),
         contact=contact,
         attachments=attachments,
         videos=videos,

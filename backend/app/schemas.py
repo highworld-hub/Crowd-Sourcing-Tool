@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from . import links
 from .reference import (
     CATEGORIES,
     CHANNELS,
@@ -96,6 +97,17 @@ class ReportIn(BaseModel):
     affected: int | None = None
     # Claim fields
     channel: str | None = None
+    link: str | None = Field(default=None, max_length=2000)  # the post or video where they saw it
+
+    @field_validator("link", mode="before")
+    @classmethod
+    def _link(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        try:
+            return links.clean(str(v))
+        except links.BadLink as exc:
+            raise ValueError(f"link: {exc}") from None
 
     @field_validator("text", "contact", "place", mode="before")
     @classmethod
@@ -214,6 +226,7 @@ class ReportSummary(BaseModel):
     place: str | None
     category: str | None
     channel: str | None
+    link_platform: str | None = None
     affected: int | None
     lang: str
     text_preview: str
@@ -228,6 +241,8 @@ class ReportDetail(ReportSummary):
     started: str | None
     source: str
     embedded_on: str | None
+    link: str | None = Field(default=None, description="The post or video the reporter pasted, for claims")
+    same_link: list[str] = Field(default_factory=list, description="Other reports pointing to the same post")
     contact: str | None = Field(
         default=None, description="Only included when requested; every view is logged"
     )
