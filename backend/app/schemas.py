@@ -149,6 +149,7 @@ class AttachmentOut(BaseModel):
         default=None, description="Findings from the original's metadata. No GPS coordinates."
     )
     has_full_metadata: bool = Field(default=False, description="Full metadata (with GPS) can be opened")
+    web_search: dict | None = Field(default=None, description="Latest reverse image search, if any")
 
 
 class PhotoReadingOut(BaseModel):
@@ -239,6 +240,7 @@ class DeskMe(BaseModel):
     is_editor: bool = False
     editors: list[str] = Field(default_factory=list, description="Desk users who approve fact-checks")
     claude: bool = Field(default=False, description="Whether Claude photo reading and drafting are set up")
+    web_search: bool = Field(default=False, description="Whether reverse image search is set up")
 
 
 # ---------- Fact-checks ----------

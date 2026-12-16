@@ -802,7 +802,57 @@ async function renderReport(view, ref) {
           a.seen_before.map((ref, i) => [i ? ", " : "", h("a", { href: "#/reports/" + encodeURIComponent(ref) }, ref)]))
         : null,
       metaBox(a),
+      webBox(a),
       readingBox(a));
+  }
+
+  /** Reverse image search: where else this picture appears online. */
+  function webBox(a) {
+    const box = h("div", { class: "websearch" });
+    const run = async (again) => {
+      box.replaceChildren(h("p", { class: "muted small", role: "status" }, "Searching the web for this picture…"));
+      try {
+        a.web_search = await api("/v1/desk/attachments/" + encodeURIComponent(a.id) + "/web-search" + (again ? "?again=true" : ""), { method: "POST" });
+        draw();
+      } catch (e) {
+        if (e.status !== 401) box.replaceChildren(h("p", { class: "error" }, e.message), askBtn());
+      }
+    };
+    const askBtn = () => h("button", { class: "btn ghost small", type: "button", onclick: () => run(false) }, "Search the web for this photo");
+    function draw() {
+      const w = a.web_search;
+      if (!w) {
+        box.replaceChildren(...(session.me.web_search ? [askBtn(),
+          h("p", { class: "muted small" }, "Sends the photo (without its metadata) to Google to find pages that use it.")] : []));
+        return;
+      }
+      const full = w.pages.filter((p) => p.match === "full").length;
+      const head = w.pages_total
+        ? (full ? `Found online: the same picture on ${full} page${full === 1 ? "" : "s"}` : "Similar pictures found online") +
+          (w.pages_total > full ? `, ${w.pages_total - full} with part of it` : "") + "."
+        : "Not found anywhere else online.";
+      box.replaceChildren(...[
+        h("div", { class: "rhead" }, h("b", {}, "Web search"),
+          pill(full ? "m-bad" : w.pages_total ? "m-unclear" : "m-good", full ? "Already online" : w.pages_total ? "Similar online" : "Not found online")),
+        h("p", {}, head),
+        w.pages_total
+          ? h("p", { class: "muted small" }, "Open the pages and check their dates. If the picture was online before this report, it's probably recycled from another time or place.")
+          : h("p", { class: "muted small" }, "That doesn't prove it's new: many pictures are shared only on WhatsApp, which Google can't search."),
+        w.pages.length
+          ? h("ul", { class: "pages" }, w.pages.map((p) => h("li", {},
+            h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer nofollow" }, p.title || p.site),
+            h("span", { class: "muted small" }, " · " + p.site + (p.match === "full" ? " · same picture" : " · part of it")))))
+          : null,
+        w.best_guess.length || w.entities.length
+          ? h("p", { class: "muted small" }, "Google's guess: " + [...w.best_guess, ...w.entities.slice(0, 4).map((e) => e.name)].filter((x, i, all) => all.indexOf(x) === i).join(", ") +
+            ". A guess about the picture, not a diagnosis.")
+          : null,
+        h("p", { class: "muted small" }, "Searched by " + w.searched_by + " · " + fullDate(w.searched_at) + ". ",
+          session.me.web_search ? h("button", { class: "linkbtn", type: "button", onclick: () => run(true) }, "Search again") : null)
+      ].filter(Boolean));
+    }
+    draw();
+    return box;
   }
 
   /** What the original photo's metadata says, and the full metadata (with GPS) behind a logged click. */
