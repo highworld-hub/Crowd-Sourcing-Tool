@@ -104,11 +104,13 @@ def test_me_returns_label_and_team(client, desk_headers):
     assert res.status_code == 200
     assert res.json() == {
         "label": "tester",
-        "team": ["ed_a", "ed_b", "tester"],
+        "team": ["amina@willow.test", "ed_a", "ed_b", "editor@willow.test", "tester"],
         "is_editor": False,
-        "editors": ["ed_a", "ed_b"],
+        "editors": ["Editor@Willow.test", "ed_a", "ed_b"],
         "claude": False,
         "web_search": False,
+        "name": None,
+        "method": "code",
     }
     assert client.get("/v1/desk/me").status_code == 401
 

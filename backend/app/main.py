@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .claude import ClaudeUnavailable
 from .config import get_settings
 from .db import get_db
-from .routers import alerts, dashboard, desk, factchecks, leads, public
+from .routers import alerts, auth, dashboard, desk, factchecks, leads, public
 from .websearch import WebSearchUnavailable
 
 
@@ -53,6 +53,7 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": str(exc)}, status_code=503)
 
     app.include_router(public.router)
+    app.include_router(auth.router)
     app.include_router(desk.router)
     app.include_router(factchecks.router)
     app.include_router(alerts.router)

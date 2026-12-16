@@ -207,12 +207,12 @@ The API only accepts requests from addresses listed in `KWELI_ALLOWED_ORIGINS`, 
 
 ## Security notes for this version
 
-- **Access codes are temporary.** Each person has their own code and only its fingerprint (hash) is stored on the server. Before the desk is used by more than a handful of people, replace codes with single sign-on (for example Google Workspace) and two-factor sign-in.
-- To remove someone's access, delete their line from `KWELI_DESK_TOKENS` and restart the API.
-- The code is kept in the browser tab's session storage and is cleared when the tab closes. Use the desk only on work devices, and sign out on shared computers.
+- **Sign in with Microsoft** is the main way in: Willow Health Media work accounts, with two-factor sign-in enforced by Microsoft, and only work emails on `KWELI_DESK_MEMBERS`. Setup: [sign-in.md](sign-in.md).
+- To remove someone's access, take their email off `KWELI_DESK_MEMBERS` and restart the API; they're locked out at once.
+- **Access codes are temporary.** Keep them only while testing Microsoft sign-in, then set `KWELI_ACCESS_CODES_ENABLED=false`.
+- The sign-in is kept in the browser tab's session storage and is cleared when the tab closes; it also ends after 12 hours or on **Sign out**. Use the desk only on work devices, and sign out on shared computers.
 - Contact details are shown only when someone clicks **Show contact details**, and that click is logged.
 
 ## Next versions
 
-- Single sign-on and two-factor sign-in
 - Deploying the desk app to the server alongside the API

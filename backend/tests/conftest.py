@@ -43,7 +43,9 @@ os.environ["KWELI_DESK_TOKENS"] = json.dumps(
     [f"tester:{hash_token(DESK_TOKEN)}"]
     + [f"{label}:{hash_token(token)}" for label, token in EDITOR_TOKENS.items()]
 )
-os.environ["KWELI_DESK_EDITORS"] = json.dumps(list(EDITOR_TOKENS))
+os.environ["KWELI_DESK_EDITORS"] = json.dumps([*EDITOR_TOKENS, "Editor@Willow.test"])
+# Work emails allowed in with Microsoft sign-in (see tests/test_auth.py).
+os.environ["KWELI_DESK_MEMBERS"] = json.dumps(["amina@willow.test", "Editor@Willow.test"])
 get_settings.cache_clear()
 
 from app.main import create_app  # noqa: E402
@@ -66,7 +68,9 @@ def clean_tables():
     with get_engine().begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE story_lead_reports, story_lead_fact_checks, story_leads, alert_reports, alerts, "
+                "TRUNCATE desk_sessions, login_handoffs, auth_requests, "
+                "story_lead_reports, story_lead_fact_checks, "
+                "story_leads, alert_reports, alerts, "
                 "fact_check_reports, fact_checks, desk_notes, attachments, "
                 "reports, audit_events RESTART IDENTITY CASCADE"
             )

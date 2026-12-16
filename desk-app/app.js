@@ -253,9 +253,10 @@ async function route() {
   const { parts, params } = parseHash();
   const view = $("#view");
 
+  if (parts[0] === "login" && params.get("handoff")) return finishMicrosoftSignIn(view, params.get("handoff"));
   if (!session.token) {
     $("#top").hidden = true;
-    return renderSignIn(view);
+    return renderSignIn(view, params);
   }
   if (!session.me) {
     try {
@@ -269,7 +270,8 @@ async function route() {
     }
   }
   $("#top").hidden = false;
-  $("#who-label").textContent = session.me.label + (session.me.is_editor ? " (editor)" : "");
+  $("#who-label").textContent = (session.me.name || session.me.label) + (session.me.is_editor ? " (editor)" : "");
+  $("#who-label").title = session.me.label;
 
   const section = ["map", "factchecks", "alerts", "leads", "dashboard"].includes(parts[0]) ? parts[0] : "reports";
   document.querySelectorAll("[data-nav]").forEach((a) => {
@@ -294,23 +296,67 @@ async function route() {
 
 /* ---------- Sign in ---------- */
 
-function renderSignIn(view) {
+const SIGN_IN_ERRORS = {
+  cancelled: "Sign-in was cancelled.",
+  not_a_member: "Your Microsoft account isn't on the Kweli Afya desk team. Ask an administrator to add your work email.",
+  wrong_organisation: "That Microsoft account belongs to another organisation. Use your Willow Health Media work account.",
+  microsoft_refused: "Microsoft didn't complete the sign-in, for example because two-step verification wasn't finished. Try again.",
+  microsoft_unreachable: "Couldn't reach Microsoft. Try again in a moment.",
+  no_email: "Your Microsoft account didn't share an email address. Ask an administrator.",
+  bad_token: "The sign-in couldn't be checked. Try again, and tell an administrator if it keeps happening."
+};
+
+/** Back from Microsoft with a one-time code: swap it for a desk session, then go to the desk. */
+async function finishMicrosoftSignIn(view, code) {
+  history.replaceState(null, "", location.pathname + "#/login"); // don't leave the code in the address bar
+  view.replaceChildren(h("div", { class: "empty" }, "Signing you in…"));
+  try {
+    const res = await fetch(API + "/v1/auth/exchange", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), cache: "no-store"
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Sign-in didn't work. Try again.");
+    session.token = (await res.json()).token;
+    session.me = null;
+    location.hash = "#/dashboard";
+  } catch (e) {
+    $("#top").hidden = true;
+    renderSignIn(view, new URLSearchParams(), e.message === "Failed to fetch" ? "Can't reach the Kweli Afya API. Is it running?" : e.message);
+  }
+}
+
+async function renderSignIn(view, params = new URLSearchParams(), message = "") {
   document.title = "Sign in · Kweli Afya desk";
+  let methods = { microsoft: false, access_codes: true };
+  try {
+    methods = await (await fetch(API + "/v1/auth/config", { cache: "no-store" })).json();
+  } catch { /* API unreachable: the code form below still explains */ }
+  const problem = message || SIGN_IN_ERRORS[params.get("error")] || (params.get("error") ? "Sign-in didn't work. Try again." : "");
+
+  const msBtn = methods.microsoft
+    ? h("a", { class: "btn ms", href: API + "/v1/auth/microsoft/start?return_to=" + encodeURIComponent(location.origin + location.pathname) },
+      h("span", { class: "mslogo", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {}), h("i", {})), "Sign in with Microsoft")
+    : null;
   const input = h("input", {
     type: "password", id: "code", autocomplete: "current-password", required: true,
     spellcheck: "false", "aria-describedby": "code-help"
   });
-  const err = h("p", { class: "error", role: "alert", hidden: true });
-  const btn = h("button", { class: "btn", type: "submit" }, "Sign in");
-  const form = h("form", { class: "card", novalidate: true },
-    h("h1", {}, "Verification desk"),
-    h("p", { class: "muted" }, "For Willow Health Media staff only."),
+  const err = h("p", { class: "error", role: "alert", hidden: !problem }, problem);
+  const btn = h("button", { class: methods.microsoft ? "btn ghost" : "btn", type: "submit" }, "Sign in with code");
+  const codeForm = methods.access_codes ? h("form", { class: "codeform", novalidate: true },
     h("label", { class: "field", for: "code" }, "Your desk access code", input),
     h("p", { id: "code-help", class: "muted small" },
       "Each person has their own code. Don't share it. You'll stay signed in until you close this tab."),
-    err, btn);
+    btn) : null;
+  const form = h("div", { class: "card signincard" },
+    h("h1", {}, "Verification desk"),
+    h("p", { class: "muted" }, "For Willow Health Media staff only."),
+    err,
+    msBtn,
+    msBtn ? h("p", { class: "muted small" }, "Use your Willow Health Media work account. Microsoft will ask for your second step, such as the Authenticator app.") : null,
+    codeForm && msBtn ? h("details", {}, h("summary", {}, "Use an access code instead"), codeForm) : codeForm,
+    !msBtn && !codeForm ? h("p", {}, "No sign-in method is set up on this server. Ask an administrator.") : null);
 
-  form.addEventListener("submit", async (ev) => {
+  if (codeForm) codeForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const code = input.value.trim();
     if (!code) { err.textContent = "Enter your access code."; err.hidden = false; return; }
@@ -332,7 +378,7 @@ function renderSignIn(view) {
     h("div", { class: "brand" }, $(".brand svg").cloneNode(true),
       h("span", {}, h("b", {}, "Kweli Afya"), h("small", {}, "by Willow Health Media"))),
     form));
-  input.focus();
+  (msBtn || input).focus();
 }
 
 /* ---------- Inbox ---------- */
@@ -2056,6 +2102,9 @@ async function renderMap(view, params, { embedded = false } = {}) {
 
 /* ---------- Start ---------- */
 
-$("#sign-out").addEventListener("click", () => signOut());
+$("#sign-out").addEventListener("click", async () => {
+  try { await api("/v1/auth/logout", { method: "POST" }); } catch { /* signed out here anyway */ }
+  signOut();
+});
 window.addEventListener("hashchange", route);
 route();

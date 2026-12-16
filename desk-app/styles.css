@@ -83,6 +83,14 @@ textarea { min-height: 90px; resize: vertical; width: 100%; }
 .signin { max-width: 440px; margin: 8vh auto 0; display: grid; gap: 16px; }
 .signin .card { display: grid; gap: 14px; border-top: 4px solid var(--sky); }
 .signin input { width: 100%; }
+.btn.ms { display: inline-flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; background: #2f2f2f; border-color: #2f2f2f; color: #fff; }
+.btn.ms:hover { background: #000; }
+.mslogo { display: grid; grid-template-columns: 8px 8px; gap: 2px; }
+.mslogo i { display: block; width: 8px; height: 8px; }
+.mslogo i:nth-child(1) { background: #f25022; } .mslogo i:nth-child(2) { background: #7fba00; }
+.mslogo i:nth-child(3) { background: #00a4ef; } .mslogo i:nth-child(4) { background: #ffb900; }
+.signincard details summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+.codeform { display: grid; gap: 10px; margin-top: 10px; }
 
 /* Inbox */
 .pagehead { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -310,7 +318,7 @@ a.tile:hover { border-color: var(--sky); }
 .daychart .hit { fill: transparent; cursor: default; outline: none; }
 .daychart .hit:hover, .daychart .hit:focus { fill: rgba(16, 39, 66, .06); }
 .charttip { position: absolute; top: 0; transform: translateX(-50%); background: var(--ink); color: #fff; font-size: .8rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
-.three-col { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; }
+.three-col { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 18px; }
 .three-col h3 { font-size: .85rem; margin: 0 0 8px; color: var(--muted); }
 .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .bars li { display: grid; grid-template-columns: minmax(90px, 40%) 1fr auto; gap: 8px; align-items: center; font-size: .85rem; }
@@ -327,7 +335,8 @@ table.trend .up { color: var(--bad); font-size: .75rem; }
 .toast.bad { background: var(--bad); }
 
 @media (max-width: 860px) {
-  .detail, .mapwrap, .dashgrid { grid-template-columns: 1fr; }
+  .detail, .mapwrap, .dashgrid { grid-template-columns: minmax(0, 1fr); }
+  .dashgrid .card { overflow-x: auto; }
   .side { position: static; }
   .row { grid-template-columns: 1fr; }
   .two, .three, .srcrow { grid-template-columns: 1fr; }

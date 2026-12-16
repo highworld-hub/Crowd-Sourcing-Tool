@@ -23,6 +23,7 @@ dependencies = [
   "redis>=5,<6",
   "anthropic>=2.21,<3",
   "c2pa-python>=0.39,<1",
+  "PyJWT[crypto]>=2.8,<3",
 ]
 
 [project.optional-dependencies]

@@ -48,8 +48,9 @@ SEEN_BEFORE_BITS = 8  # dHash distance treated as "the same picture"
 
 
 def _team(settings: Settings) -> list[str]:
-    """Desk user labels, from KWELI_DESK_TOKENS (label:hash)."""
-    return sorted({entry.partition(":")[0] for entry in settings.desk_tokens if ":" in entry})
+    """Everyone on the desk, for assignment: members' work emails, plus access-code labels if codes are on."""
+    codes = {e.partition(":")[0] for e in settings.desk_tokens if ":" in e}
+    return sorted(settings.members | (codes if settings.access_codes_enabled else set()))
 
 
 def _summary(r: Report) -> dict:
@@ -93,7 +94,9 @@ def me(user: DeskUser = Depends(require_desk_user), settings: Settings = Depends
     return DeskMe(
         label=user.label,
         team=_team(settings),
-        is_editor=user.label in settings.desk_editors,
+        is_editor=settings.is_editor(user.label),
+        name=user.name,
+        method=user.method,
         editors=sorted(settings.desk_editors),
         claude=bool(settings.anthropic_api_key),
         web_search=bool(settings.google_vision_api_key),

@@ -241,6 +241,8 @@ class DeskMe(BaseModel):
     editors: list[str] = Field(default_factory=list, description="Desk users who approve fact-checks")
     claude: bool = Field(default=False, description="Whether Claude photo reading and drafting are set up")
     web_search: bool = Field(default=False, description="Whether reverse image search is set up")
+    name: str | None = Field(default=None, description="Display name from Microsoft sign-in")
+    method: str = Field(default="code", description="microsoft or code")
 
 
 # ---------- Fact-checks ----------
