@@ -36,6 +36,10 @@ const CHANNEL = {
   whatsapp: "WhatsApp", facebook: "Facebook", tiktok: "TikTok", x: "X (Twitter)",
   radio: "Radio or TV", community: "In the community", other: "Other"
 };
+const LINK_PLATFORM = {
+  tiktok: "TikTok", facebook: "Facebook", youtube: "YouTube", x: "X (Twitter)", instagram: "Instagram",
+  whatsapp: "WhatsApp", telegram: "Telegram", threads: "Threads", other: "a website"
+};
 const STARTED = { today: "Today", days: "In the last few days", week: "More than a week ago" };
 const LANG = { en: "English", sw: "Kiswahili" };
 const TOPIC = {
@@ -110,7 +114,7 @@ function h(tag, attrs = {}, ...children) {
     else if (k === "value") el.value = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of children.flat()) {
+  for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
     el.append(c instanceof Node ? c : String(c));
   }
@@ -475,7 +479,8 @@ async function renderInbox(view, params) {
       h("div", { class: "what" },
         h("div", { class: "where" }, r.county, r.place ? " · " + r.place : "",
           r.kind === "incident" && r.category ? " · " + (CATEGORY[r.category] || r.category) : "",
-          r.kind === "claim" && r.channel ? " · via " + (CHANNEL[r.channel] || r.channel) : ""),
+          r.kind === "claim" && r.channel ? " · via " + (CHANNEL[r.channel] || r.channel) : "",
+          r.link_platform ? " · link to " + (LINK_PLATFORM[r.link_platform] || "a website") : ""),
         h("div", { class: "text" }, r.text_preview)),
       h("div", { class: "side" },
         h("div", {}, kindPill(r.kind), " ", statusPill(r.status)),
@@ -776,6 +781,7 @@ async function renderReport(view, ref) {
           h("div", {}, kindPill(r.kind), " ", statusPill(r.status))),
         facts),
       h("section", { class: "card" }, h("h2", {}, "What they reported"), h("p", { class: "reporttext" }, r.text)),
+      r.link ? linkCard(r) : null,
       h("section", { class: "card" }, h("h2", {}, "Photos"),
         h("p", { class: "muted small" }, "The photos shown carry no location or camera data. What the original held is summarised under each photo; the full details, GPS included, open only on request and are logged. Viewing photos is logged too." +
           (session.me.claude ? " Read with Claude sends the photo and the report text (never contact details) to Anthropic." : "")),
@@ -834,6 +840,24 @@ async function renderReport(view, ref) {
         : h("p", { class: "muted" }, r.kind === "claim" ? "Not fact-checked yet." : "Usually for claims. Incidents are verified on the ground."),
       h("a", { class: "btn ghost", href: "#/factchecks/new?report=" + encodeURIComponent(r.ref) }, "Start a fact-check from this report"),
       h("details", {}, h("summary", {}, "Link to an existing fact-check"), search, results));
+  }
+
+  /** Claims: the post or video the reporter pasted, and other reports of the same post. */
+  function linkCard(r) {
+    let site = "";
+    try { site = new URL(r.link).hostname.replace(/^www\./, ""); } catch { /* shown as text below */ }
+    const platform = LINK_PLATFORM[r.link_platform] || "a website";
+    const n = r.same_link.length;
+    return h("section", { class: "card linkcard" },
+      h("div", { class: "rhead" }, h("h2", {}, "Where they saw it"), pill("", r.link_platform === "other" ? site : platform)),
+      h("p", { class: "linktext" }, r.link),
+      h("div", { class: "btnrow" },
+        h("a", { class: "btn ghost", href: r.link, target: "_blank", rel: "noopener noreferrer nofollow" }, "Open the post on " + (r.link_platform === "other" ? site : platform))),
+      h("p", { class: "muted small" }, "Opens on the platform's own site. From a desk computer, don't sign in, comment, react or download anything. " +
+        "If the post may be deleted, take a screenshot and add it to the notes."),
+      n ? h("div", { class: "note-box" }, h("b", {}, n === 1 ? "1 other report points to this post: " : n + " other reports point to this post: "),
+        r.same_link.map((ref, i) => [i ? ", " : "", h("a", { href: "#/reports/" + encodeURIComponent(ref) }, ref)]),
+        ". Link them to the same fact-check.") : null);
   }
 
   /** One video: player, how live it is, where it was filmed, metadata findings, keyframes with photo checks. */

@@ -352,3 +352,9 @@ table.trend .up { color: var(--bad); font-size: .75rem; }
 .vblock .rhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .vplayer video { width: 100%; max-height: 420px; border-radius: 8px; background: #000; display: block; }
 .frames summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
+
+/* Claim links */
+.linkcard { display: grid; gap: 10px; }
+.linkcard .rhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.linkcard h2 { margin: 0; }
+.linktext { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: .85rem; overflow-wrap: anywhere; color: var(--muted); }

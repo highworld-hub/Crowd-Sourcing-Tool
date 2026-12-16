@@ -117,6 +117,16 @@ Before sending, check: unverified reports are marked unverified; no disease is n
 
 **Draft with Claude** (when Claude is set up) is the alternative to the template. It reads the ticked reports, including their text and any Claude photo readings, and the approved fact-checks, then fills the empty boxes. It is told to use only that material, mark unverified reports, not name diseases or people, and name roles to contact. It can still make mistakes, so check every line. Contact details are never sent.
 
+## Links to posts and videos (claims)
+
+Claim reports have a box, **Link to the post or video**. Reporters tap *Share › Copy link* in TikTok, Facebook, YouTube, X, Instagram or WhatsApp and paste it. The form picks the link out of whatever the app pasted ("Watch this!! https://…"), and sets *Where did you see it?* from the link unless the reporter chose it themselves.
+
+On the report page, **Where they saw it** shows the platform, the full link and **Open the post**. Open it from a work computer without signing in, commenting, reacting or downloading; if the post might be deleted, take a screenshot into the desk notes.
+
+**Same post, several reports.** Links are compared in a standard form (tracking codes, `www.`/`m.` addresses and youtu.be short links removed), so reports of the same post are listed together: "2 other reports point to this post". Link them to the same fact-check. TikTok's `vm.tiktok.com` short links and the full address of the same video look different, so they aren't matched. The reports list shows "link to TikTok" and you can search by link.
+
+The link is only stored and shown, never opened by the server. While the form sends to the Google Sheet, the link goes into the sheet's **Link** column (after the script update in [setup-google-sheet.md](setup-google-sheet.md)).
+
 ## Videos from the scene
 
 Incident reports can include a short video, ideally **recorded inside the form** at the scene.

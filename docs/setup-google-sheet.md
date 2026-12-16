@@ -67,6 +67,7 @@ After changing `Code.gs`, use **Deploy › Manage deployments › Edit (pencil) 
 | Contact | Only if the reporter gave it. Keep this column restricted. |
 | Status, Assigned to, Desk notes | For the desk to fill in. Status has a dropdown. |
 | Embedded on | Which website the form was on |
+| Link | Claims: the post or video the reporter saw (TikTok, Facebook, YouTube, X and so on). Only web addresses are kept. Open it from a work computer without signing in. Added at the end of the sheet the first time a report needs it. |
 
 ## Limits of this setup
 

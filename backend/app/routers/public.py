@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import alerts, audit, photometa
+from .. import alerts, audit, links, photometa
 from .. import video as video_files
 from ..config import Settings, get_settings
 from ..db import get_db, get_sessionmaker
@@ -239,6 +239,7 @@ def _save(
             started=r.started,
             affected=r.affected,
             channel=r.channel,
+            **_link_fields(r),
             text=r.text,
             contact_encrypted=cipher.encrypt(r.contact),
             embedded_on=(r.meta.embeddedOn or "")[:120] or None,
@@ -293,3 +294,11 @@ def _cleanup(storage: Storage, keys: list[str]) -> None:
             storage.delete(key)
         except Exception:
             log.warning("Could not remove orphaned file %s", key, exc_info=True)
+
+
+def _link_fields(r: ReportIn) -> dict:
+    """Claims keep the link to the post or video; incidents don't use it."""
+    if r.type != "claim" or not r.link:
+        return {}
+    d = links.describe(r.link)
+    return {"link": d["link"], "link_canonical": d["canonical"], "link_platform": d["platform"]}

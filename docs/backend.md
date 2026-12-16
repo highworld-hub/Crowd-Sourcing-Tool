@@ -107,6 +107,10 @@ Internal briefs for the newsroom (rules in [`backend/app/leads.py`](../backend/a
 
 Report and alert details include `story_leads`.
 
+### Links (claims)
+
+Claim reports may include `link`: the post or video the reporter saw. It must be an `http(s)` web address (422 with `fields: ["link"]` otherwise); a bare address gets `https://`, and any user name or password in it is dropped. [`backend/app/links.py`](../backend/app/links.py) stores the link, a standard form for matching (`link_canonical`: tracking codes, `www.`/`m.` and youtu.be short links removed) and the platform (`link_platform`). Report summaries include `link_platform`; details include `link` and `same_link` (other reports with the same post). The reports search also matches links. Links are never fetched by the server. Incident reports don't keep links.
+
 ### Videos
 
 An incident report may announce a video in `POST /v1/reports` (`video`: `source` of `recorded`, `camera_app` or `upload`, plus `mime`, `size`, `durationMs`, `recordedStart`, `recordedEnd`, `sentAt` on the phone's clock, and an optional `location` the reporter chose to share). The answer then includes `video_upload: {url, token}`. Code: [`backend/app/video.py`](../backend/app/video.py).
